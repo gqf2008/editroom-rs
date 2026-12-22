@@ -30,24 +30,32 @@
 #                                              usr/share/icons/hicolor/256x256/apps/
 #   Editroom-<version>-linux-<arch>.tar.gz     the AppDir archived
 #   Editroom-<version>-<arch>.AppImage         when appimagetool runs
-#   ldd-<arch>.txt, ldd-bundled-<arch>.txt     library resolution records
+#   ldd-<arch>.txt                         source ldd for app/CLI/bundled libs
+#   ldd-bundled-<arch>.txt                  packaged resolution records
+#   bundled-libraries-<arch>.txt            bundled soname -> source manifest
 #
 # Notes:
 # - A Linux build needs the FFmpeg development packages (libavcodec-dev,
 #   libavformat-dev, libavutil-dev, libswscale-dev, libswresample-dev) and the
 #   GPUI window libraries (libxkbcommon-dev, libwayland-dev, libxkbcommon-x11-dev,
 #   plus the X11 dev packages). See docs/PLATFORM.md.
-# - Shared libraries the binary links outside the standard system prefixes
-#   (e.g. a non-system FFmpeg) are copied into usr/lib and AppRun adds
-#   usr/lib to LD_LIBRARY_PATH. For redistribution that FFmpeg must be an
-#   LGPL build (ARCHITECTURE.md §8); a GPL build must not be bundled.
+# - Shared libraries are selected by soname, not by source directory: only
+#   the loader, libc/libm/libpthread/libdl/librt, libgcc_s/libstdc++ and the
+#   other small base-system libraries listed in trusted_system_library below
+#   stay external. Everything else found by ldd (including a system-prefix
+#   libopenh264.so.7) is copied into usr/lib; newly copied libraries are
+#   scanned recursively. AppRun adds usr/lib to LD_LIBRARY_PATH. For
+#   redistribution FFmpeg must be an LGPL build (ARCHITECTURE.md §8);
+#   x264/x265/libxvid/libvmaf are rejected by soname as well as by the CLI
+#   configuration guard.
 #   The GPL/nonfree guard below covers the bundled ffmpeg CLI (by its
 #   `-version` configuration line, failing closed when the line is
 #   missing); the shared libraries copied from the FFmpeg prefix by ldd
 #   are NOT license-checked here — build against an LGPL-only prefix.
 # - Verification (step 6, skipped with SKIP_VERIFY=1):
-#     1. no unresolved shared library in the bundled binary or CLI
-#        (`ldd` with the AppDir's usr/lib, no "not found");
+#     1. no unresolved shared library in the bundled binary or CLIs, and
+#        every non-base-system library resolves inside the AppDir (`ldd`
+#        with the AppDir's usr/lib);
 #     2. headless export through AppRun (`--new --import <clip> --append
 #        --export <mp4>`) producing a video stream;
 #     3. when `xvfb-run` + x11-utils (xwininfo) + imagemagick (import) +
@@ -103,38 +111,96 @@ mkdir -p "$appdir/usr/bin" "$appdir/usr/lib"
 cp "$bin" "$appdir/usr/bin/editroom-app"
 chmod 755 "$appdir/usr/bin/editroom-app"
 
-# Bundles the non-system shared libraries `ldd_file` lists (the output of
-# `ldd` on `binary`) into the AppDir's usr/lib. Prints the source folder of
-# libavcodec on the last line when one was bundled (the FFmpeg prefix).
-bundle_libs() { # bundle_libs <ldd_file>
-  local ldd_file="$1" line lib ffmpeg_dir=""
-  while IFS= read -r line; do
-    lib="$(printf '%s\n' "$line" | awk '{ if ($2 == "=>") print $3; else if ($1 ~ /^\//) print $1 }')"
-    [ -n "$lib" ] || continue
-    case "$lib" in
-      /lib/* | /usr/lib/* | /lib64/* | /usr/lib64/*) ;;
-      *)
-        if [ -f "$lib" ]; then
-          cp -L "$lib" "$appdir/usr/lib/"
-          echo "package-linux: bundled $(basename "$lib")"
-          case "$(basename "$lib")" in
-            libavcodec.so*) ffmpeg_dir="$(dirname "$lib")" ;;
-          esac
-        fi
-        ;;
-    esac
-  done < "$ldd_file"
-  printf '%s\n' "$ffmpeg_dir"
+# Only these base-system libraries remain external. In particular, do not
+# exclude everything under /lib or /usr/lib: Ubuntu installs libopenh264 there,
+# and a machine without FFmpeg development packages does not necessarily have
+# it. Versioned loader spellings cover aarch64 and x86_64.
+trusted_system_library() { # trusted_system_library <soname>
+  case "$1" in
+    ld-linux*.so* | ld64.so* | \
+      libc.so.* | libm.so.* | libpthread.so.* | libdl.so.* | librt.so.* | \
+      libgcc_s.so.* | libstdc++.so.* | libresolv.so.* | libnsl.so.* | \
+      libutil.so.* | libanl.so.* | libatomic.so.* | libBrokenLocale.so.* | \
+      libthread_db.so.*)
+      return 0
+      ;;
+    *) return 1 ;;
+  esac
 }
 
-# Bundle non-system shared libraries next to the binary.
-ldd "$bin" > "$dist/ldd-$arch.txt" 2>&1
-status=$?
-ffmpeg_lib_dir=""
-if [ "$status" -eq 0 ]; then
-  ffmpeg_lib_dir="$(bundle_libs "$dist/ldd-$arch.txt" | tail -1)"
-else
-  echo "package-linux: warning: ldd failed (exit $status); no extra libraries bundled" >&2
+forbidden_codec_library() { # forbidden_codec_library <soname>
+  case "$1" in
+    libx264.so* | libx265.so* | libxvidcore.so* | libvmaf.so*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+ldd_library_path() { # ldd_library_path <one ldd line>
+  printf '%s\n' "$1" | awk '{ if ($2 == "=>") print $3; else if ($1 ~ /^\//) print $1 }'
+}
+
+bundle_manifest="$dist/bundled-libraries-$arch.txt"
+: > "$bundle_manifest"
+: > "$dist/ldd-$arch.txt"
+
+# Copy every non-base-system library named by an ldd file. A destination
+# collision with different bytes is an error, not something to overwrite.
+bundle_libs() { # bundle_libs <ldd_file> <label>
+  local ldd_file="$1" label="$2" line lib name dest
+  while IFS= read -r line; do
+    lib="$(ldd_library_path "$line")"
+    [ -n "$lib" ] || continue
+    name="$(basename "$lib")"
+    if trusted_system_library "$name"; then
+      continue
+    fi
+    if forbidden_codec_library "$name"; then
+      echo "package-linux: FAILED: $label resolves forbidden GPL codec library $lib" >&2
+      return 1
+    fi
+    if [ ! -f "$lib" ]; then
+      echo "package-linux: FAILED: $label library does not exist: $lib" >&2
+      return 1
+    fi
+    dest="$appdir/usr/lib/$name"
+    if [ -f "$dest" ]; then
+      if ! cmp -s "$lib" "$dest"; then
+        echo "package-linux: FAILED: different libraries want the same usr/lib/$name ($lib)" >&2
+        return 1
+      fi
+      continue
+    fi
+    cp -L "$lib" "$dest" || return 1
+    printf '%s\t%s\t%s\n' "$name" "$lib" "$label" >> "$bundle_manifest"
+    echo "package-linux: bundled $name <- $lib ($label)"
+  done < "$ldd_file"
+}
+
+# Record and bundle one executable's direct dependencies. The per-root file is
+# retained for diagnosis; ldd-<arch>.txt is the combined source-resolution log.
+record_and_bundle() { # record_and_bundle <binary> <label>
+  local binary="$1" label="$2"
+  local ldd_file="$dist/ldd-$label-$arch.txt"
+  printf '== %s: %s ==\n' "$label" "$binary" >> "$dist/ldd-$arch.txt"
+  ldd "$binary" > "$ldd_file" 2>&1
+  status=$?
+  cat "$ldd_file" >> "$dist/ldd-$arch.txt"
+  if [ "$status" -ne 0 ]; then
+    echo "package-linux: FAILED: ldd $label exited $status" >&2
+    return "$status"
+  fi
+  if grep -q 'not found' "$ldd_file"; then
+    echo "package-linux: FAILED: unresolved source libraries for $label:" >&2
+    grep 'not found' "$ldd_file" >&2
+    return 1
+  fi
+  bundle_libs "$ldd_file" "$label"
+}
+
+record_and_bundle "$bin" editroom-app || exit 1
+ffmpeg_lib_dir="$(awk '$1 ~ /^libavcodec\.so/ && $2 == "=>" { print $3; exit }' "$dist/ldd-editroom-app-$arch.txt")"
+if [ -n "$ffmpeg_lib_dir" ]; then
+  ffmpeg_lib_dir="$(dirname "$ffmpeg_lib_dir")"
 fi
 
 # Bundle an LGPL-only ffmpeg/ffprobe CLI next to the binary: locate_ffmpeg()
@@ -164,12 +230,6 @@ if [ -n "$cli_prefix" ] && [ -x "$cli_prefix/bin/ffmpeg" ]; then
         else
           echo "package-linux: warning: $cli_prefix/bin/ffprobe is missing; the package has ffmpeg but no ffprobe (probing and export need one next to ffmpeg or on PATH)" >&2
         fi
-        # The CLI links more of FFmpeg than the app (libavfilter, libavdevice):
-        # bundle its non-system libraries into the same usr/lib.
-        ldd "$appdir/usr/bin/ffmpeg" > "$dist/ldd-cli-$arch.txt" 2>&1 || true
-        if grep -q 'libavcodec' "$dist/ldd-cli-$arch.txt" 2> /dev/null; then
-          bundle_libs "$dist/ldd-cli-$arch.txt" > /dev/null
-        fi
         echo "package-linux: bundled ffmpeg CLI from $cli_prefix/bin (LGPL)"
         ;;
     esac
@@ -180,6 +240,42 @@ fi
 if [ -z "$cli_prefix" ]; then
   echo "package-linux: warning: the linked FFmpeg is in a system prefix; no ffmpeg CLI bundled (a clean machine needs ffmpeg/ffprobe on PATH)" >&2
 fi
+
+# The CLI links more of FFmpeg than the app (libavfilter/libavdevice) and can
+# use system-prefix OpenH264. Record both CLIs independently before scanning
+# the closure of all copied libraries.
+for cli in ffmpeg ffprobe; do
+  if [ -f "$appdir/usr/bin/$cli" ]; then
+    record_and_bundle "$appdir/usr/bin/$cli" "$cli" || exit 1
+  fi
+done
+scanned_libs="$dist/.scanned-libraries-$arch"
+: > "$scanned_libs"
+scan_more=1
+while [ "$scan_more" -eq 1 ]; do
+  scan_more=0
+  for bundled_lib in "$appdir"/usr/lib/*.so*; do
+    [ -f "$bundled_lib" ] || continue
+    if grep -F -x -q "$bundled_lib" "$scanned_libs"; then
+      continue
+    fi
+    printf '%s\n' "$bundled_lib" >> "$scanned_libs"
+    lib_name="$(basename "$bundled_lib")"
+    lib_ldd="$dist/ldd-bundled-source-$arch.tmp"
+    printf '== bundled: %s ==\n' "$bundled_lib" >> "$dist/ldd-$arch.txt"
+    LD_LIBRARY_PATH="$appdir/usr/lib" ldd "$bundled_lib" > "$lib_ldd" 2>&1
+    status=$?
+    cat "$lib_ldd" >> "$dist/ldd-$arch.txt"
+    if [ "$status" -ne 0 ] || grep -q 'not found' "$lib_ldd"; then
+      echo "package-linux: FAILED: cannot resolve dependencies of bundled $lib_name" >&2
+      cat "$lib_ldd" >&2
+      exit 1
+    fi
+    bundle_libs "$lib_ldd" "dependency of $lib_name" || exit 1
+    scan_more=1
+  done
+done
+rm -f "$scanned_libs" "$dist/ldd-bundled-source-$arch.tmp"
 
 cat > "$appdir/editroom-app.desktop" <<'DESKTOP'
 [Desktop Entry]
@@ -247,21 +343,59 @@ fi
 # 6. Verify the package itself (the AppDir, which the tar/AppImage wrap).
 verify_fail=0
 if [ "${SKIP_VERIFY:-0}" != "1" ]; then
-  # 6a. No unresolved shared library for the bundled binary or CLI.
   verify_dir="$dist/verify"
   rm -rf "$verify_dir"
   mkdir -p "$verify_dir"
-  for bundled in "$appdir/usr/bin/editroom-app" "$appdir/usr/bin/ffmpeg"; do
+  # 6a. Every non-base-system dependency of every entry point must resolve
+  # inside the AppDir, not merely resolve somewhere on the build machine.
+  : > "$dist/ldd-bundled-$arch.txt"
+  for bundled in "$appdir/usr/bin/editroom-app" "$appdir/usr/bin/ffmpeg" "$appdir/usr/bin/ffprobe"; do
     [ -f "$bundled" ] || continue
-    ldd_out="$verify_dir/ldd-$(basename "$bundled").txt"
+    bundled_name="$(basename "$bundled")"
+    ldd_out="$verify_dir/ldd-$bundled_name.txt"
+    printf '== %s: %s ==\n' "$bundled_name" "$bundled" >> "$dist/ldd-bundled-$arch.txt"
     LD_LIBRARY_PATH="$appdir/usr/lib" ldd "$bundled" > "$ldd_out" 2>&1
+    ldd_rc=$?
+    cat "$ldd_out" >> "$dist/ldd-bundled-$arch.txt"
     missing="$(grep -F 'not found' "$ldd_out" || true)"
-    if [ -n "$missing" ]; then
-      echo "package-linux: verify FAILED: $(basename "$bundled") has unresolved libraries:" >&2
-      printf '%s\n' "$missing" >&2
+    if [ "$ldd_rc" -ne 0 ] || [ -n "$missing" ]; then
+      echo "package-linux: verify FAILED: $bundled_name has unresolved libraries (ldd exit $ldd_rc):" >&2
+      cat "$ldd_out" >&2
+      verify_fail=1
+      continue
+    fi
+    outside=""
+    while IFS= read -r line; do
+      lib="$(ldd_library_path "$line")"
+      [ -n "$lib" ] || continue
+      if trusted_system_library "$(basename "$lib")"; then
+        continue
+      fi
+      case "$lib" in
+        "$appdir/usr/lib/"*) ;;
+        *) outside="$outside$lib\n" ;;
+      esac
+    done < "$ldd_out"
+    if [ -n "$outside" ]; then
+      echo "package-linux: verify FAILED: $bundled_name uses non-base libraries outside the AppDir:" >&2
+      printf '%b' "$outside" >&2
       verify_fail=1
     else
-      echo "package-linux: verify: ldd $(basename "$bundled") -> no missing libraries"
+      echo "package-linux: verify: ldd $bundled_name -> no missing libraries; all non-base libraries are in usr/lib"
+    fi
+  done
+
+  # The desktop entry and both installed icons must use the real source
+  # AppIcon, not a regenerated placeholder.
+  if ! grep -qx 'Icon=editroom-app' "$appdir/editroom-app.desktop"; then
+    echo "package-linux: verify FAILED: desktop Icon=editroom-app is missing" >&2
+    verify_fail=1
+  fi
+  for installed_icon in "$appdir/editroom-app.png" \
+      "$appdir/usr/share/icons/hicolor/256x256/apps/editroom-app.png"; do
+    if ! cmp -s "$icon_src" "$installed_icon"; then
+      echo "package-linux: verify FAILED: icon differs from $icon_src: $installed_icon" >&2
+      verify_fail=1
     fi
   done
 
@@ -289,12 +423,15 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
       rm -f "$out_mp4"
       ( cd "$verify_dir" && EDITROOM_SETTINGS_PATH="$verify_dir/settings.json" \
           "$appdir/AppRun" --new --import "$clip" --append --export "$out_mp4" ) \
-        > "$verify_dir/export.log" 2>&1
+        > "$verify_dir/export.stdout" 2> "$verify_dir/export.log"
       export_rc=$?
       echo "package-linux: verify: AppRun headless export exit $export_rc (log $verify_dir/export.log)"
       if [ "$export_rc" -ne 0 ] || [ ! -s "$out_mp4" ]; then
         echo "package-linux: verify FAILED: headless export through AppRun (exit $export_rc)" >&2
         tail -5 "$verify_dir/export.log" >&2
+        verify_fail=1
+      elif [ -s "$verify_dir/export.stdout" ]; then
+        echo "package-linux: verify FAILED: AppRun headless export polluted stdout (see export.stdout)" >&2
         verify_fail=1
       elif [ -z "$verify_ffprobe" ]; then
         echo "package-linux: verify FAILED: no ffprobe to check the exported file (not next to $verify_ffmpeg, not in the AppDir, not on PATH)" >&2
