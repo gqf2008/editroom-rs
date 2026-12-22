@@ -1,0 +1,4 @@
+host: CARGO_HOME=/Volumes/DataExt/tmp/editroom-release-linux15/cargo-home cargo fetch --manifest-path /Volumes/DataExt/GitHub/editroom-rs/.worktrees/release-linux15/Cargo.toml --locked --offline --target aarch64-unknown-linux-gnu
+exit=0 (stdout/stderr empty)
+container: CARGO_NET_OFFLINE=true CARGO_HOME=/Volumes/DataExt/tmp/editroom-release-linux15/cargo-home cargo fetch --locked --offline --target aarch64-unknown-linux-gnu
+exit=0 (stdout/stderr empty)

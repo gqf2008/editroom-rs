@@ -22,32 +22,62 @@
 #                  H.264 export on Linux it must carry libopenh264 (the
 #                  planner refuses libx264/libx265; see editroom-export
 #                  plan.rs), so build the prefix with --enable-libopenh264.
+#   FFMPEG_LICENSE_DIR  directory containing FFmpeg's LICENSE/LICENSE.md and
+#                  COPYING.LGPLv2.1 (default: the LGPL CLI prefix's
+#                  share/licenses/ffmpeg, share/doc/ffmpeg, licenses or root)
+#   OPENH264_LICENSE_FILE  Ubuntu copyright/license file for libopenh264
+#                  (default: /usr/share/doc/libopenh264-7/copyright)
+#   STRIP          strip executable used on the packaged app copy (default:
+#                  `strip`; the release target keeps its debuginfo)
+#   PATCHELF       patchelf executable (default: `patchelf`; required to rewrite
+#                  packaged CLI/library RUNPATHs to $ORIGIN)
 #   SKIP_VERIFY=1  skip the post-package verification (step 6)
 #
 # Outputs under $CARGO_TARGET_DIR/dist:
 #   Editroom-<version>-<arch>.AppDir/          AppRun, editroom-app.desktop,
 #                                              editroom-app.png, usr/bin, usr/lib,
-#                                              usr/share/icons/hicolor/256x256/apps/
+#                                              usr/share/icons/hicolor/256x256/apps/,
+#                                              usr/share/licenses/editroom/
 #   Editroom-<version>-linux-<arch>.tar.gz     the AppDir archived
 #   Editroom-<version>-<arch>.AppImage         when appimagetool runs
-#   ldd-<arch>.txt, ldd-bundled-<arch>.txt     library resolution records
+#   ldd-<arch>.txt                         source ldd for app/CLI/bundled libs
+#   ldd-bundled-<arch>.txt                  packaged resolution records
+#   bundled-libraries-<arch>.txt            bundled soname -> source manifest
 #
 # Notes:
 # - A Linux build needs the FFmpeg development packages (libavcodec-dev,
 #   libavformat-dev, libavutil-dev, libswscale-dev, libswresample-dev) and the
 #   GPUI window libraries (libxkbcommon-dev, libwayland-dev, libxkbcommon-x11-dev,
 #   plus the X11 dev packages). See docs/PLATFORM.md.
-# - Shared libraries the binary links outside the standard system prefixes
-#   (e.g. a non-system FFmpeg) are copied into usr/lib and AppRun adds
-#   usr/lib to LD_LIBRARY_PATH. For redistribution that FFmpeg must be an
-#   LGPL build (ARCHITECTURE.md §8); a GPL build must not be bundled.
-#   The GPL/nonfree guard below covers the bundled ffmpeg CLI (by its
-#   `-version` configuration line, failing closed when the line is
-#   missing); the shared libraries copied from the FFmpeg prefix by ldd
-#   are NOT license-checked here — build against an LGPL-only prefix.
+# - Shared libraries are selected by soname, not by source directory: only
+#   the loader, libc/libm/libpthread/libdl/librt, libgcc_s/libstdc++ and the
+#   other small base-system libraries listed in trusted_system_library below
+#   stay external. Everything else found by ldd (including a system-prefix
+#   libopenh264.so.7) is copied into usr/lib; newly copied libraries are
+#   scanned recursively. AppRun adds usr/lib to LD_LIBRARY_PATH. For
+#   redistribution FFmpeg must be an LGPL build (ARCHITECTURE.md §8);
+#   GPL/nonfree codec libraries (x264/x265/xvid/vmaf/postproc/fdk-aac/xavs/
+#   vidstab/...) are rejected by soname. Both the bundled CLI configuration
+#   and the app-linked FFmpeg prefix/libavcodec configuration must be LGPL:
+#   missing or --enable-gpl/--enable-nonfree configurations fail the package.
+# - License payload under usr/share/licenses/editroom/: Editroom MIT LICENSE and
+#   AppIcon license, FFmpeg COPYING.LGPLv2.1/LICENSE/source offer, OpenH264
+#   copyright/source offer, and a generated THIRD-PARTY-NOTICES inventory.
+#   Missing/empty files or an unmapped bundled-library license fail closed
+#   before tar. This is a packaging inventory, not a substitute for legal
+#   review of upstream copyright notices.
+# - The packaged editroom-app copy is stripped with `strip --strip-debug`
+#   (the release build in the target keeps debuginfo). patchelf rewrites the
+#   packaged CLI RUNPATH to $ORIGIN/../lib and every bundled library's RUNPATH
+#   to $ORIGIN so usr/bin/ffmpeg and usr/bin/ffprobe (including transitive
+#   dependencies such as libxcb -> libXau/libXdmcp) work without AppRun.
+# - Runtime baseline: built on Ubuntu 24.04 (glibc 2.39). glibc/loader,
+#   libstdc++/libgcc_s/libmvec and other base-system libraries stay external;
+#   x86_64 packaging and older-glibc distributions need separate validation.
 # - Verification (step 6, skipped with SKIP_VERIFY=1):
-#     1. no unresolved shared library in the bundled binary or CLI
-#        (`ldd` with the AppDir's usr/lib, no "not found");
+#     1. no unresolved shared library in the bundled binary or CLIs, and
+#        every non-base-system library resolves inside the AppDir (`ldd`
+#        with the AppDir's usr/lib);
 #     2. headless export through AppRun (`--new --import <clip> --append
 #        --export <mp4>`) producing a video stream;
 #     3. when `xvfb-run` + x11-utils (xwininfo) + imagemagick (import) +
@@ -100,86 +130,485 @@ dist="$CARGO_TARGET_DIR/dist"
 appdir="$dist/Editroom-$version-$arch.AppDir"
 rm -rf "$appdir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/lib"
-cp "$bin" "$appdir/usr/bin/editroom-app"
+cp "$bin" "$appdir/usr/bin/editroom-app" || exit 1
 chmod 755 "$appdir/usr/bin/editroom-app"
 
-# Bundles the non-system shared libraries `ldd_file` lists (the output of
-# `ldd` on `binary`) into the AppDir's usr/lib. Prints the source folder of
-# libavcodec on the last line when one was bundled (the FFmpeg prefix).
-bundle_libs() { # bundle_libs <ldd_file>
-  local ldd_file="$1" line lib ffmpeg_dir=""
-  while IFS= read -r line; do
-    lib="$(printf '%s\n' "$line" | awk '{ if ($2 == "=>") print $3; else if ($1 ~ /^\//) print $1 }')"
-    [ -n "$lib" ] || continue
-    case "$lib" in
-      /lib/* | /usr/lib/* | /lib64/* | /usr/lib64/*) ;;
-      *)
-        if [ -f "$lib" ]; then
-          cp -L "$lib" "$appdir/usr/lib/"
-          echo "package-linux: bundled $(basename "$lib")"
-          case "$(basename "$lib")" in
-            libavcodec.so*) ffmpeg_dir="$(dirname "$lib")" ;;
-          esac
-        fi
-        ;;
-    esac
-  done < "$ldd_file"
-  printf '%s\n' "$ffmpeg_dir"
+# Strip only the staged copy; the target/release binary keeps its debuginfo.
+strip_tool="${STRIP:-strip}"
+if ! command -v "$strip_tool" > /dev/null 2>&1; then
+  echo "package-linux: required strip tool not found: $strip_tool" >&2
+  exit 1
+fi
+binary_before_size="$(stat -c %s "$appdir/usr/bin/editroom-app")"
+binary_before_sha="$(sha256sum "$appdir/usr/bin/editroom-app" | awk '{print $1}')"
+"$strip_tool" --strip-debug -- "$appdir/usr/bin/editroom-app"
+status=$?
+if [ "$status" -ne 0 ]; then
+  echo "package-linux: strip failed (exit $status)" >&2
+  exit "$status"
+fi
+binary_after_size="$(stat -c %s "$appdir/usr/bin/editroom-app")"
+binary_after_sha="$(sha256sum "$appdir/usr/bin/editroom-app" | awk '{print $1}')"
+echo "package-linux: stripped editroom-app copy: bytes $binary_before_size -> $binary_after_size; sha256 $binary_before_sha -> $binary_after_sha"
+
+# Only these base-system libraries remain external. In particular, do not
+# exclude everything under /lib or /usr/lib: Ubuntu installs libopenh264 there,
+# and a machine without FFmpeg development packages does not necessarily have
+# it. Versioned loader spellings cover aarch64 and x86_64.
+trusted_system_library() { # trusted_system_library <soname>
+  case "$1" in
+    ld-linux*.so* | ld64.so* | \
+      libc.so.* | libm.so.* | libpthread.so.* | libdl.so.* | librt.so.* | \
+      libgcc_s.so.* | libstdc++.so.* | libresolv.so.* | libnsl.so.* | \
+      libutil.so.* | libanl.so.* | libatomic.so.* | libmvec.so.* | libBrokenLocale.so.* | \
+      libthread_db.so.*)
+      return 0
+      ;;
+    *) return 1 ;;
+  esac
 }
 
-# Bundle non-system shared libraries next to the binary.
-ldd "$bin" > "$dist/ldd-$arch.txt" 2>&1
-status=$?
+forbidden_codec_library() { # forbidden_codec_library <soname>
+  case "$1" in
+    libx264.so* | libx265.so* | libxvidcore.so* | libvmaf.so* | \
+      libpostproc.so* | libfdk-aac.so* | libxavs*.so* | libvidstab.so* | \
+      libfaac.so* | libaacplus.so* | libmpeg2.so*)
+      return 0
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+is_ffmpeg_runtime_library() { # is_ffmpeg_runtime_library <soname>
+  case "$1" in
+    libavcodec.so* | libavdevice.so* | libavfilter.so* | libavformat.so* | libavutil.so* | \
+      libswresample.so* | libswscale.so*)
+      return 0
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+ldd_library_path() { # ldd_library_path <one ldd line>
+  printf '%s\n' "$1" | awk '{ if ($2 == "=>") print $3; else if ($1 ~ /^\//) print $1 }'
+}
+
+bundle_manifest="$dist/bundled-libraries-$arch.txt"
+ffmpeg_bundle_prefix=""
+: > "$bundle_manifest"
+: > "$dist/ldd-$arch.txt"
+
+# Copy every non-base-system library named by an ldd file. A destination
+# collision with different bytes is an error, not something to overwrite.
+bundle_libs() { # bundle_libs <ldd_file> <label>
+  local ldd_file="$1" label="$2" line lib name dest
+  while IFS= read -r line; do
+    lib="$(ldd_library_path "$line")"
+    [ -n "$lib" ] || continue
+    name="$(basename "$lib")"
+    if trusted_system_library "$name"; then
+      continue
+    fi
+    if forbidden_codec_library "$name"; then
+      echo "package-linux: FAILED: $label resolves forbidden GPL codec library $lib" >&2
+      return 1
+    fi
+    # The LGPL CLI prefix carries the same FFmpeg ABI plus OpenH264. Use its
+    # libraries for the app too, rather than mixing two same-soname builds.
+    if [ -n "$ffmpeg_bundle_prefix" ] && is_ffmpeg_runtime_library "$name"; then
+      if [ -f "$ffmpeg_bundle_prefix/lib/$name" ]; then
+        lib="$ffmpeg_bundle_prefix/lib/$name"
+      fi
+    fi
+    if [ ! -f "$lib" ]; then
+      echo "package-linux: FAILED: $label library does not exist: $lib" >&2
+      return 1
+    fi
+    dest="$appdir/usr/lib/$name"
+    if [ -f "$dest" ]; then
+      if ! cmp -s "$lib" "$dest"; then
+        echo "package-linux: FAILED: different libraries want the same usr/lib/$name ($lib)" >&2
+        return 1
+      fi
+      continue
+    fi
+    cp -L "$lib" "$dest" || return 1
+    printf '%s\t%s\t%s\n' "$name" "$lib" "$label" >> "$bundle_manifest"
+    echo "package-linux: bundled $name <- $lib ($label)"
+  done < "$ldd_file"
+}
+
+# Record one executable's direct dependencies. The per-root file is retained
+# for diagnosis; ldd-<arch>.txt is the combined source-resolution log.
+record_ldd() { # record_ldd <binary> <label>
+  local binary="$1" label="$2"
+  local ldd_file="$dist/ldd-$label-$arch.txt"
+  printf '== %s: %s ==\n' "$label" "$binary" >> "$dist/ldd-$arch.txt"
+  ldd "$binary" > "$ldd_file" 2>&1
+  status=$?
+  cat "$ldd_file" >> "$dist/ldd-$arch.txt"
+  if [ "$status" -ne 0 ]; then
+    echo "package-linux: FAILED: ldd $label exited $status" >&2
+    return "$status"
+  fi
+  if grep -q 'not found' "$ldd_file"; then
+    echo "package-linux: FAILED: unresolved source libraries for $label:" >&2
+    grep 'not found' "$ldd_file" >&2
+    return 1
+  fi
+}
+
+record_and_bundle() { # record_and_bundle <binary> <label>
+  record_ldd "$1" "$2" || return 1
+  bundle_libs "$dist/ldd-$2-$arch.txt" "$2"
+}
+
+# ldd the app now to locate its FFmpeg prefix, but defer copying until the LGPL
+# CLI guard has selected one consistent FFmpeg runtime prefix.
+record_ldd "$bin" editroom-app || exit 1
+app_ffmpeg_libavcodec="$(awk '$1 ~ /^libavcodec\.so/ && $2 == "=>" { print $3; exit }' "$dist/ldd-editroom-app-$arch.txt")"
 ffmpeg_lib_dir=""
-if [ "$status" -eq 0 ]; then
-  ffmpeg_lib_dir="$(bundle_libs "$dist/ldd-$arch.txt" | tail -1)"
-else
-  echo "package-linux: warning: ldd failed (exit $status); no extra libraries bundled" >&2
+if [ -n "$app_ffmpeg_libavcodec" ]; then
+  ffmpeg_lib_dir="$(dirname "$app_ffmpeg_libavcodec")"
+fi
+
+check_ffmpeg_configuration() { # check_ffmpeg_configuration <label> <configuration>
+  local label="$1" config="$2"
+  if [ -z "$config" ]; then
+    echo "package-linux: FAILED: cannot read the configuration line of $label; GPL guard fails closed" >&2
+    return 1
+  fi
+  case "$config" in
+    *--enable-gpl* | *--enable-nonfree*)
+      echo "package-linux: FAILED: $label is a GPL/nonfree FFmpeg build: $config" >&2
+      return 1
+      ;;
+  esac
+}
+
+# The app may link another FFmpeg prefix than the CLI. Check both that prefix's
+# runnable CLI (when present) and the libavcodec binary's embedded configure
+# markers, so a GPL libavcodec cannot slip into the app half of the package.
+if [ -n "$app_ffmpeg_libavcodec" ]; then
+  if grep -aFq -- '--enable-gpl' "$app_ffmpeg_libavcodec" ||
+      grep -aFq -- '--enable-nonfree' "$app_ffmpeg_libavcodec"; then
+    echo "package-linux: FAILED: app-linked $app_ffmpeg_libavcodec contains GPL/nonfree configuration" >&2
+    exit 1
+  fi
+  if [ -n "$ffmpeg_lib_dir" ]; then
+    app_ffmpeg_prefix="$(dirname "$ffmpeg_lib_dir")"
+    if [ -x "$app_ffmpeg_prefix/bin/ffmpeg" ]; then
+      app_ffmpeg_version="$("$app_ffmpeg_prefix/bin/ffmpeg" -hide_banner -version 2>/dev/null)"
+      app_ffmpeg_rc=$?
+      if [ "$app_ffmpeg_rc" -ne 0 ]; then
+        echo "package-linux: FAILED: app-linked FFmpeg CLI failed its version check (exit $app_ffmpeg_rc)" >&2
+        exit 1
+      fi
+      app_ffmpeg_config="$(printf '%s\n' "$app_ffmpeg_version" | sed -n 's/^ *configuration: //p')"
+      check_ffmpeg_configuration "app-linked $app_ffmpeg_prefix/bin/ffmpeg" "$app_ffmpeg_config" || exit 1
+    fi
+  fi
 fi
 
 # Bundle an LGPL-only ffmpeg/ffprobe CLI next to the binary: locate_ffmpeg()
 # looks next to the executable first, and a clean machine has no system
-# ffmpeg. A GPL/nonfree build is refused (ARCHITECTURE.md §8).
+# ffmpeg. Missing, non-runnable or GPL/nonfree builds are hard failures.
 cli_prefix="${FFMPEG_CLI_PREFIX:-}"
 if [ -z "$cli_prefix" ] && [ -n "$ffmpeg_lib_dir" ]; then
   cli_prefix="$(dirname "$ffmpeg_lib_dir")"
 fi
-if [ -n "$cli_prefix" ] && [ -x "$cli_prefix/bin/ffmpeg" ]; then
-  cli_config="$("$cli_prefix/bin/ffmpeg" -hide_banner -version 2>/dev/null | sed -n 's/^ *configuration: //p')"
-  if [ -z "$cli_config" ]; then
-    # Fail closed: an ffmpeg that does not run (missing libs, wrong arch)
-    # or prints no configuration line is not proven LGPL — do not bundle it.
-    echo "package-linux: warning: cannot read the configuration line of $cli_prefix/bin/ffmpeg (not runnable?); ffmpeg/ffprobe NOT bundled (GPL check fails closed)" >&2
-  else
-    case "$cli_config" in
-      *--enable-gpl* | *--enable-nonfree*)
-        echo "package-linux: warning: $cli_prefix/bin/ffmpeg is a GPL/nonfree build; ffmpeg/ffprobe NOT bundled" >&2
-        ;;
-      *)
-        cp "$cli_prefix/bin/ffmpeg" "$appdir/usr/bin/ffmpeg"
-        chmod 755 "$appdir/usr/bin/ffmpeg"
-        if [ -x "$cli_prefix/bin/ffprobe" ]; then
-          cp "$cli_prefix/bin/ffprobe" "$appdir/usr/bin/ffprobe"
-          chmod 755 "$appdir/usr/bin/ffprobe"
-        else
-          echo "package-linux: warning: $cli_prefix/bin/ffprobe is missing; the package has ffmpeg but no ffprobe (probing and export need one next to ffmpeg or on PATH)" >&2
-        fi
-        # The CLI links more of FFmpeg than the app (libavfilter, libavdevice):
-        # bundle its non-system libraries into the same usr/lib.
-        ldd "$appdir/usr/bin/ffmpeg" > "$dist/ldd-cli-$arch.txt" 2>&1 || true
-        if grep -q 'libavcodec' "$dist/ldd-cli-$arch.txt" 2> /dev/null; then
-          bundle_libs "$dist/ldd-cli-$arch.txt" > /dev/null
-        fi
-        echo "package-linux: bundled ffmpeg CLI from $cli_prefix/bin (LGPL)"
-        ;;
-    esac
+if [ -z "$cli_prefix" ] || [ ! -x "$cli_prefix/bin/ffmpeg" ]; then
+  echo "package-linux: FAILED: an LGPL ffmpeg CLI with libopenh264 is required (missing ${cli_prefix:-<unknown>}/bin/ffmpeg)" >&2
+  exit 1
+fi
+cli_version_output="$("$cli_prefix/bin/ffmpeg" -hide_banner -version 2>/dev/null)"
+cli_version_rc=$?
+if [ "$cli_version_rc" -ne 0 ]; then
+  echo "package-linux: FAILED: $cli_prefix/bin/ffmpeg -version exited $cli_version_rc" >&2
+  exit 1
+fi
+cli_version_line="${cli_version_output%%$'\n'*}"
+cli_config="$(printf '%s\n' "$cli_version_output" | sed -n 's/^ *configuration: //p')"
+check_ffmpeg_configuration "$cli_prefix/bin/ffmpeg" "$cli_config" || exit 1
+case "$cli_version_line" in
+  *"ffmpeg version 8.1.4"*) ;;
+  *)
+    echo "package-linux: FAILED: source offer requires FFmpeg 8.1.4, got: $cli_version_line" >&2
+    exit 1
+    ;;
+esac
+case "$cli_config" in
+  *--enable-libopenh264*) ;;
+  *)
+    echo "package-linux: FAILED: $cli_prefix/bin/ffmpeg lacks --enable-libopenh264" >&2
+    exit 1
+    ;;
+esac
+ffmpeg_bundle_prefix="$cli_prefix"
+cp "$cli_prefix/bin/ffmpeg" "$appdir/usr/bin/ffmpeg" || exit 1
+chmod 755 "$appdir/usr/bin/ffmpeg"
+if [ -x "$cli_prefix/bin/ffprobe" ]; then
+  cp "$cli_prefix/bin/ffprobe" "$appdir/usr/bin/ffprobe" || exit 1
+  chmod 755 "$appdir/usr/bin/ffprobe"
+else
+  echo "package-linux: warning: $cli_prefix/bin/ffprobe is missing; the package has ffmpeg but no ffprobe (probing and export need one next to ffmpeg or on PATH)" >&2
+fi
+echo "package-linux: bundled ffmpeg CLI from $cli_prefix/bin (LGPL, OpenH264)"
+
+bundle_libs "$dist/ldd-editroom-app-$arch.txt" editroom-app || exit 1
+
+# The CLI links more of FFmpeg than the app (libavfilter/libavdevice) and can
+# use system-prefix OpenH264. Record both CLIs independently before scanning
+# the closure of all copied libraries.
+for cli in ffmpeg ffprobe; do
+  if [ -f "$appdir/usr/bin/$cli" ]; then
+    record_and_bundle "$appdir/usr/bin/$cli" "$cli" || exit 1
   fi
-elif [ -n "$cli_prefix" ]; then
-  echo "package-linux: warning: no ffmpeg CLI at $cli_prefix/bin/ffmpeg; the package has none" >&2
+done
+scanned_libs="$dist/.scanned-libraries-$arch"
+: > "$scanned_libs"
+scan_more=1
+while [ "$scan_more" -eq 1 ]; do
+  scan_more=0
+  for bundled_lib in "$appdir"/usr/lib/*.so*; do
+    [ -f "$bundled_lib" ] || continue
+    if grep -F -x -q "$bundled_lib" "$scanned_libs"; then
+      continue
+    fi
+    printf '%s\n' "$bundled_lib" >> "$scanned_libs"
+    lib_name="$(basename "$bundled_lib")"
+    lib_ldd="$dist/ldd-bundled-source-$arch.tmp"
+    printf '== bundled: %s ==\n' "$bundled_lib" >> "$dist/ldd-$arch.txt"
+    LD_LIBRARY_PATH="$appdir/usr/lib" ldd "$bundled_lib" > "$lib_ldd" 2>&1
+    status=$?
+    cat "$lib_ldd" >> "$dist/ldd-$arch.txt"
+    if [ "$status" -ne 0 ] || grep -q 'not found' "$lib_ldd"; then
+      echo "package-linux: FAILED: cannot resolve dependencies of bundled $lib_name" >&2
+      cat "$lib_ldd" >&2
+      exit 1
+    fi
+    bundle_libs "$lib_ldd" "dependency of $lib_name" || exit 1
+    scan_more=1
+  done
+done
+rm -f "$scanned_libs" "$dist/ldd-bundled-source-$arch.tmp"
+
+# The manifest and usr/lib must describe exactly the same regular libraries.
+manifest_names="$(cut -f1 "$bundle_manifest" | LC_ALL=C sort)"
+actual_names="$(for lib in "$appdir"/usr/lib/*.so*; do
+  [ -f "$lib" ] && basename "$lib"
+done | LC_ALL=C sort)"
+if [ "$manifest_names" != "$actual_names" ]; then
+  echo "package-linux: FAILED: bundle manifest does not match usr/lib contents:" >&2
+  printf '%s\n' "manifest:" "$manifest_names" "usr/lib:" "$actual_names" >&2
+  exit 1
 fi
-if [ -z "$cli_prefix" ]; then
-  echo "package-linux: warning: the linked FFmpeg is in a system prefix; no ffmpeg CLI bundled (a clean machine needs ffmpeg/ffprobe on PATH)" >&2
+
+# Rewrite RUNPATHs in packaged copies only. The FFmpeg CLI must work directly
+# (without AppRun's LD_LIBRARY_PATH), and FFmpeg shared libraries must find
+# their siblings in usr/lib through $ORIGIN.
+patchelf_tool="${PATCHELF:-patchelf}"
+if ! command -v "$patchelf_tool" > /dev/null 2>&1; then
+  echo "package-linux: FAILED: patchelf is required to rewrite packaged RUNPATHs (missing: $patchelf_tool)" >&2
+  exit 1
 fi
+for cli in ffmpeg ffprobe; do
+  cli_path="$appdir/usr/bin/$cli"
+  [ -f "$cli_path" ] || continue
+  "$patchelf_tool" --set-rpath '$ORIGIN/../lib' "$cli_path" || exit 1
+  runpath="$("$patchelf_tool" --print-rpath "$cli_path")" || exit 1
+  if [ "$runpath" != '$ORIGIN/../lib' ]; then
+    echo "package-linux: FAILED: unexpected RUNPATH for $cli: $runpath" >&2
+    exit 1
+  fi
+  echo "package-linux: patched RUNPATH usr/bin/$cli -> $runpath"
+done
+for bundled_lib in "$appdir"/usr/lib/*.so*; do
+  [ -f "$bundled_lib" ] || continue
+  lib_name="$(basename "$bundled_lib")"
+  "$patchelf_tool" --set-rpath '$ORIGIN' "$bundled_lib" || exit 1
+  runpath="$("$patchelf_tool" --print-rpath "$bundled_lib")" || exit 1
+  if [ "$runpath" != '$ORIGIN' ]; then
+    echo "package-linux: FAILED: unexpected RUNPATH for usr/lib/$lib_name: $runpath" >&2
+    exit 1
+  fi
+done
+
+# Compliance payload: upstream licenses/source offers plus an inventory of every
+# bundled repository library. Missing/empty/unmapped entries fail before tar.
+license_dir="$appdir/usr/share/licenses/editroom"
+mkdir -p "$license_dir"
+repo_license="$repo/LICENSE"
+app_icon_license="$repo/crates/editroom-app/assets/app-icon/LICENSE-Editroom.txt"
+for required_source in "$repo_license" "$app_icon_license"; do
+  if [ ! -s "$required_source" ]; then
+    echo "package-linux: FAILED: missing repository license input $required_source" >&2
+    exit 1
+  fi
+done
+cp "$repo_license" "$license_dir/Editroom-LICENSE" || exit 1
+cp "$app_icon_license" "$license_dir/AppIcon-LICENSE.txt" || exit 1
+
+ffmpeg_license_src=""
+ffmpeg_lgpl_src=""
+for candidate_dir in "${FFMPEG_LICENSE_DIR:-}" "$cli_prefix/share/licenses/ffmpeg" \
+    "$cli_prefix/share/doc/ffmpeg" "$cli_prefix/licenses" "$cli_prefix"; do
+  [ -n "$candidate_dir" ] || continue
+  if [ -z "$ffmpeg_license_src" ]; then
+    for candidate_name in LICENSE.md LICENSE LICENSE.txt; do
+      if [ -s "$candidate_dir/$candidate_name" ]; then
+        ffmpeg_license_src="$candidate_dir/$candidate_name"
+        break
+      fi
+    done
+  fi
+  if [ -z "$ffmpeg_lgpl_src" ] && [ -s "$candidate_dir/COPYING.LGPLv2.1" ]; then
+    ffmpeg_lgpl_src="$candidate_dir/COPYING.LGPLv2.1"
+  fi
+done
+if [ -z "$ffmpeg_license_src" ] || [ -z "$ffmpeg_lgpl_src" ]; then
+  echo "package-linux: FAILED: FFmpeg LICENSE/LICENSE.md and COPYING.LGPLv2.1 not found in CLI prefix or FFMPEG_LICENSE_DIR" >&2
+  exit 1
+fi
+cp "$ffmpeg_license_src" "$license_dir/FFmpeg-LICENSE" || exit 1
+cp "$ffmpeg_lgpl_src" "$license_dir/FFmpeg-COPYING.LGPLv2.1" || exit 1
+
+openh264_license_src="${OPENH264_LICENSE_FILE:-}"
+if [ -n "$openh264_license_src" ]; then
+  [ -s "$openh264_license_src" ] || {
+    echo "package-linux: FAILED: OPENH264_LICENSE_FILE is missing or empty: $openh264_license_src" >&2
+    exit 1
+  }
+else
+  for candidate_dir in /usr/share/doc/libopenh264-7 /usr/share/doc/libopenh264-dev; do
+    if [ -s "$candidate_dir/copyright" ]; then
+      openh264_license_src="$candidate_dir/copyright"
+      break
+    fi
+  done
+fi
+if [ -z "$openh264_license_src" ] || [ ! -s "$openh264_license_src" ]; then
+  echo "package-linux: FAILED: OpenH264 copyright/license file not found (set OPENH264_LICENSE_FILE)" >&2
+  exit 1
+fi
+cp "$openh264_license_src" "$license_dir/OpenH264-COPYING" || exit 1
+openh264_meta="$(dpkg-query -W -f='${Source}\t${Version}' libopenh264-7 2>/dev/null || true)"
+openh264_source=""
+openh264_version=""
+IFS=$'\t' read -r openh264_source openh264_version <<< "$openh264_meta"
+if [ -z "$openh264_source" ] || [ -z "$openh264_version" ]; then
+  echo "package-linux: FAILED: cannot read Ubuntu source package/version for libopenh264-7" >&2
+  exit 1
+fi
+
+cat > "$license_dir/FFmpeg-SOURCE-OFFER.txt" <<EOF
+FFmpeg corresponding-source information
+=======================================
+
+This package bundles FFmpeg 8.1.4 shared libraries and its ffmpeg/ffprobe
+command-line tools. FFmpeg is LGPL-2.1-or-later in this build; see
+FFmpeg-LICENSE and FFmpeg-COPYING.LGPLv2.1 in this directory.
+
+Upstream release source archive:
+  https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
+Expected SHA-256 of that archive:
+  8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
+Official source repository:
+  https://git.ffmpeg.org/ffmpeg.git
+
+Use the exact version/configuration below to obtain corresponding source and
+build replacement shared libraries/CLI tools. The build disabled GPL, nonfree
+and version3 options and enabled libopenh264:
+
+Bundled CLI version:
+$cli_version_output
+
+Bundled CLI configuration:
+$cli_config
+EOF
+
+cat > "$license_dir/OpenH264-SOURCE-OFFER.txt" <<EOF
+OpenH264 corresponding-source information
+==========================================
+
+This package bundles libopenh264.so.7 (BSD-2-Clause; see OpenH264-COPYING).
+The installed Ubuntu binary package originates from:
+
+  Source package: $openh264_source
+  Package version: $openh264_version
+  Ubuntu source page: https://launchpad.net/ubuntu/+source/$openh264_source/$openh264_version
+  Ubuntu archive pool: http://archive.ubuntu.com/ubuntu/pool/universe/o/$openh264_source/
+  Upstream repository: https://github.com/cisco/openh264
+  Upstream release: https://github.com/cisco/openh264/releases/tag/v2.4.1
+
+OpenH264-COPYING retains the Ubuntu copyright file with the BSD-2-Clause
+license text and the other upstream file notices.
+EOF
+
+third_party_license() { # third_party_license <soname>
+  case "$1" in
+    libavcodec.so.* | libavdevice.so.* | libavfilter.so.* | libavformat.so.* | \
+      libavutil.so.* | libswresample.so.* | libswscale.so.*)
+      printf '%s' 'LGPL-2.1-or-later (FFmpeg)'
+      ;;
+    libopenh264.so.*) printf '%s' 'BSD-2-Clause' ;;
+    libasound.so.*) printf '%s' 'LGPL-2.1-or-later' ;;
+    libfreetype.so.*) printf '%s' 'FreeType License (FTL) or GPL-2.0-or-later' ;;
+    libpng16.so.*) printf '%s' 'libpng-2.0' ;;
+    libz.so.*) printf '%s' 'Zlib' ;;
+    libbz2.so.*) printf '%s' 'bzip2-1.0.6' ;;
+    libbrotli*.so.*) printf '%s' 'MIT' ;;
+    libxcb.so.* | libxcb-*.so.* | libXau.so.* | libXdmcp.so.* | libxkbcommon*.so.*)
+      printf '%s' 'MIT'
+      ;;
+    libbsd.so.*) printf '%s' 'BSD-3-Clause' ;;
+    libmd.so.*) printf '%s' 'BSD-3-Clause / BSD-2-Clause / ISC / Public Domain' ;;
+    *) return 1 ;;
+  esac
+}
+
+{
+  printf '%s\n' \
+    'Third-party shared-library notices' \
+    '==================================' \
+    '' \
+    'Bundled shared libraries (generated from bundled-libraries-'"$arch"'.txt):' \
+    '' \
+    'The package also contains the FFmpeg ffmpeg/ffprobe CLI under LGPL-2.1-or-later;' \
+    'see FFmpeg-LICENSE, FFmpeg-COPYING.LGPLv2.1 and FFmpeg-SOURCE-OFFER.txt.' \
+    '' \
+    'SONAME                       LICENSE'
+  while IFS=$'\t' read -r lib_name _; do
+    [ -n "$lib_name" ] || continue
+    lib_license="$(third_party_license "$lib_name")" || {
+      echo "package-linux: FAILED: no license mapping for bundled library $lib_name" >&2
+      exit 1
+    }
+    printf '%-28s %s\n' "$lib_name" "$lib_license"
+  done < "$bundle_manifest"
+  printf '%s\n' '' \
+    'This inventory records the declared licenses of the bundled libraries;' \
+    'upstream copyright notices and license texts remain applicable. FFmpeg' \
+    'and OpenH264 full texts and source offers are included in this directory.'
+} > "$license_dir/THIRD-PARTY-NOTICES.txt"
+
+required_license_files=(
+  Editroom-LICENSE
+  AppIcon-LICENSE.txt
+  FFmpeg-LICENSE
+  FFmpeg-COPYING.LGPLv2.1
+  FFmpeg-SOURCE-OFFER.txt
+  OpenH264-COPYING
+  OpenH264-SOURCE-OFFER.txt
+  THIRD-PARTY-NOTICES.txt
+)
+for required_license in "${required_license_files[@]}"; do
+  if [ ! -s "$license_dir/$required_license" ]; then
+    echo "package-linux: FAILED: required license payload missing/empty: usr/share/licenses/editroom/$required_license" >&2
+    exit 1
+  fi
+done
+echo "package-linux: licenses verified (${#required_license_files[@]} files in usr/share/licenses/editroom)"
 
 cat > "$appdir/editroom-app.desktop" <<'DESKTOP'
 [Desktop Entry]
@@ -247,21 +676,77 @@ fi
 # 6. Verify the package itself (the AppDir, which the tar/AppImage wrap).
 verify_fail=0
 if [ "${SKIP_VERIFY:-0}" != "1" ]; then
-  # 6a. No unresolved shared library for the bundled binary or CLI.
   verify_dir="$dist/verify"
   rm -rf "$verify_dir"
   mkdir -p "$verify_dir"
-  for bundled in "$appdir/usr/bin/editroom-app" "$appdir/usr/bin/ffmpeg"; do
+  # 6a. Every non-base-system dependency of every entry point must resolve
+  # inside the AppDir, not merely resolve somewhere on the build machine.
+  : > "$dist/ldd-bundled-$arch.txt"
+  for bundled in "$appdir/usr/bin/editroom-app" "$appdir/usr/bin/ffmpeg" "$appdir/usr/bin/ffprobe"; do
     [ -f "$bundled" ] || continue
-    ldd_out="$verify_dir/ldd-$(basename "$bundled").txt"
+    bundled_name="$(basename "$bundled")"
+    ldd_out="$verify_dir/ldd-$bundled_name.txt"
+    printf '== %s: %s ==\n' "$bundled_name" "$bundled" >> "$dist/ldd-bundled-$arch.txt"
     LD_LIBRARY_PATH="$appdir/usr/lib" ldd "$bundled" > "$ldd_out" 2>&1
+    ldd_rc=$?
+    cat "$ldd_out" >> "$dist/ldd-bundled-$arch.txt"
     missing="$(grep -F 'not found' "$ldd_out" || true)"
-    if [ -n "$missing" ]; then
-      echo "package-linux: verify FAILED: $(basename "$bundled") has unresolved libraries:" >&2
-      printf '%s\n' "$missing" >&2
+    if [ "$ldd_rc" -ne 0 ] || [ -n "$missing" ]; then
+      echo "package-linux: verify FAILED: $bundled_name has unresolved libraries (ldd exit $ldd_rc):" >&2
+      cat "$ldd_out" >&2
+      verify_fail=1
+      continue
+    fi
+    outside=""
+    while IFS= read -r line; do
+      lib="$(ldd_library_path "$line")"
+      [ -n "$lib" ] || continue
+      if trusted_system_library "$(basename "$lib")"; then
+        continue
+      fi
+      case "$lib" in
+        "$appdir/usr/lib/"*) ;;
+        *) outside="$outside$lib\n" ;;
+      esac
+    done < "$ldd_out"
+    if [ -n "$outside" ]; then
+      echo "package-linux: verify FAILED: $bundled_name uses non-base libraries outside the AppDir:" >&2
+      printf '%b' "$outside" >&2
       verify_fail=1
     else
-      echo "package-linux: verify: ldd $(basename "$bundled") -> no missing libraries"
+      echo "package-linux: verify: ldd $bundled_name -> no missing libraries; all non-base libraries are in usr/lib"
+    fi
+  done
+
+  # 6a-direct. The packaged FFmpeg CLIs must also resolve via their rewritten
+  # $ORIGIN RUNPATH without AppRun's LD_LIBRARY_PATH and without build prefixes.
+  for direct_cli in ffmpeg ffprobe; do
+    direct_bin="$appdir/usr/bin/$direct_cli"
+    [ -f "$direct_bin" ] || continue
+    direct_ldd="$verify_dir/direct-ldd-$direct_cli.txt"
+    env -u LD_LIBRARY_PATH ldd "$direct_bin" > "$direct_ldd" 2>&1
+    direct_rc=$?
+    if [ "$direct_rc" -ne 0 ] || grep -q 'not found' "$direct_ldd" ||
+        grep -Eq '/opt/ffmpeg-cli/|/opt/ffmpeg/' "$direct_ldd"; then
+      echo "package-linux: verify FAILED: $direct_cli direct ldd is not self-contained (exit $direct_rc):" >&2
+      cat "$direct_ldd" >&2
+      verify_fail=1
+    else
+      echo "package-linux: verify: direct ldd $direct_cli -> self-contained without LD_LIBRARY_PATH"
+    fi
+  done
+
+  # The desktop entry and both installed icons must use the real source
+  # AppIcon, not a regenerated placeholder.
+  if ! grep -qx 'Icon=editroom-app' "$appdir/editroom-app.desktop"; then
+    echo "package-linux: verify FAILED: desktop Icon=editroom-app is missing" >&2
+    verify_fail=1
+  fi
+  for installed_icon in "$appdir/editroom-app.png" \
+      "$appdir/usr/share/icons/hicolor/256x256/apps/editroom-app.png"; do
+    if ! cmp -s "$icon_src" "$installed_icon"; then
+      echo "package-linux: verify FAILED: icon differs from $icon_src: $installed_icon" >&2
+      verify_fail=1
     fi
   done
 
@@ -289,12 +774,15 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
       rm -f "$out_mp4"
       ( cd "$verify_dir" && EDITROOM_SETTINGS_PATH="$verify_dir/settings.json" \
           "$appdir/AppRun" --new --import "$clip" --append --export "$out_mp4" ) \
-        > "$verify_dir/export.log" 2>&1
+        > "$verify_dir/export.stdout" 2> "$verify_dir/export.log"
       export_rc=$?
       echo "package-linux: verify: AppRun headless export exit $export_rc (log $verify_dir/export.log)"
       if [ "$export_rc" -ne 0 ] || [ ! -s "$out_mp4" ]; then
         echo "package-linux: verify FAILED: headless export through AppRun (exit $export_rc)" >&2
         tail -5 "$verify_dir/export.log" >&2
+        verify_fail=1
+      elif [ -s "$verify_dir/export.stdout" ]; then
+        echo "package-linux: verify FAILED: AppRun headless export polluted stdout (see export.stdout)" >&2
         verify_fail=1
       elif [ -z "$verify_ffprobe" ]; then
         echo "package-linux: verify FAILED: no ffprobe to check the exported file (not next to $verify_ffmpeg, not in the AppDir, not on PATH)" >&2

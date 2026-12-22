@@ -1,0 +1,3 @@
+clippy-1.100.0-aarch64-unknown-linux-gnu.tar.xz bytes=3910752 expected=941f71acaf2a181d66776b3b889b72d64a90cc405b8f6c41a4b5ac8cd99a36b1 actual=941f71acaf2a181d66776b3b889b72d64a90cc405b8f6c41a4b5ac8cd99a36b1 match=True
+rust-1.100.0-aarch64-unknown-linux-gnu.tar.xz bytes=189083072 expected=a21f6a21818df07c1e2e7addb570af5444b3fa9dd61e3a207f4fb1c5a5e665c9 actual=a21f6a21818df07c1e2e7addb570af5444b3fa9dd61e3a207f4fb1c5a5e665c9 match=True
+rustfmt-1.100.0-aarch64-unknown-linux-gnu.tar.xz bytes=2324604 expected=f99f80bcd169e8d7de018498d61a544315ead2060fb1e7d515f8ac82c088ef83 actual=f99f80bcd169e8d7de018498d61a544315ead2060fb1e7d515f8ac82c088ef83 match=True

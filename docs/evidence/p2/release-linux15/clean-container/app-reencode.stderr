@@ -1,0 +1,4 @@
+editroom-app: export   0%
+editroom-app: export  63%
+editroom-app: export 100%
+editroom-app: exported /work/out-reencode.mp4 (Reencode { video_encoder: "libopenh264" } strategy, 0.80s)

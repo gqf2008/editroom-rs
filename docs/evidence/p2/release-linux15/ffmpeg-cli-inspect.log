@@ -1,0 +1,69 @@
+
+  configuration:
+    --prefix=/opt/ffmpeg-cli
+    --disable-gpl
+    --disable-nonfree
+    --disable-version3
+    --disable-static
+    --enable-shared
+    --disable-doc
+    --disable-htmlpages
+    --disable-manpages
+    --disable-podpages
+    --disable-txtpages
+    --enable-ffmpeg
+    --enable-ffprobe
+    --enable-libopenh264
+    --extra-ldflags='-Wl,-rpath,/opt/ffmpeg-cli/lib'
+
+Exiting with exit code 0
+== ffmpeg ldd ==
+	linux-vdso.so.1 (0x0000e862a89f7000)
+	libavdevice.so.62 => /opt/ffmpeg-cli/lib/libavdevice.so.62 (0x0000e862a88e0000)
+	libavfilter.so.11 => /opt/ffmpeg-cli/lib/libavfilter.so.11 (0x0000e862a8480000)
+	libavformat.so.62 => /opt/ffmpeg-cli/lib/libavformat.so.62 (0x0000e862a81a0000)
+	libavcodec.so.62 => /opt/ffmpeg-cli/lib/libavcodec.so.62 (0x0000e862a6cb0000)
+	libswresample.so.6 => /opt/ffmpeg-cli/lib/libswresample.so.6 (0x0000e862a6c70000)
+	libswscale.so.9 => /opt/ffmpeg-cli/lib/libswscale.so.9 (0x0000e862a6ae0000)
+	libavutil.so.60 => /opt/ffmpeg-cli/lib/libavutil.so.60 (0x0000e862a6800000)
+	libm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000e862a6a30000)
+	libz.so.1 => /lib/aarch64-linux-gnu/libz.so.1 (0x0000e862a67c0000)
+	libc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000e862a6600000)
+	/lib/ld-linux-aarch64.so.1 (0x0000e862a89b0000)
+	libxcb.so.1 => /lib/aarch64-linux-gnu/libxcb.so.1 (0x0000e862a65b0000)
+	libasound.so.2 => /lib/aarch64-linux-gnu/libasound.so.2 (0x0000e862a6480000)
+	libbz2.so.1.0 => /lib/aarch64-linux-gnu/libbz2.so.1.0 (0x0000e862a6a00000)
+	libopenh264.so.7 => /lib/aarch64-linux-gnu/libopenh264.so.7 (0x0000e862a6370000)
+	libXau.so.6 => /lib/aarch64-linux-gnu/libXau.so.6 (0x0000e862a6340000)
+	libXdmcp.so.6 => /lib/aarch64-linux-gnu/libXdmcp.so.6 (0x0000e862a6310000)
+	libstdc++.so.6 => /lib/aarch64-linux-gnu/libstdc++.so.6 (0x0000e862a6080000)
+	libgcc_s.so.1 => /lib/aarch64-linux-gnu/libgcc_s.so.1 (0x0000e862a6040000)
+	libbsd.so.0 => /lib/aarch64-linux-gnu/libbsd.so.0 (0x0000e862a6000000)
+	libmd.so.0 => /lib/aarch64-linux-gnu/libmd.so.0 (0x0000e862a5fd0000)
+== ffprobe ldd ==
+	linux-vdso.so.1 (0x0000e13bd50e5000)
+	libavdevice.so.62 => /opt/ffmpeg-cli/lib/libavdevice.so.62 (0x0000e13bd5010000)
+	libavfilter.so.11 => /opt/ffmpeg-cli/lib/libavfilter.so.11 (0x0000e13bd4bb0000)
+	libavformat.so.62 => /opt/ffmpeg-cli/lib/libavformat.so.62 (0x0000e13bd48d0000)
+	libavcodec.so.62 => /opt/ffmpeg-cli/lib/libavcodec.so.62 (0x0000e13bd33e0000)
+	libswresample.so.6 => /opt/ffmpeg-cli/lib/libswresample.so.6 (0x0000e13bd33a0000)
+	libswscale.so.9 => /opt/ffmpeg-cli/lib/libswscale.so.9 (0x0000e13bd3210000)
+	libavutil.so.60 => /opt/ffmpeg-cli/lib/libavutil.so.60 (0x0000e13bd3000000)
+	libm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000e13bd2f50000)
+	libc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000e13bd2d90000)
+	/lib/ld-linux-aarch64.so.1 (0x0000e13bd50a0000)
+	libxcb.so.1 => /lib/aarch64-linux-gnu/libxcb.so.1 (0x0000e13bd2d40000)
+	libasound.so.2 => /lib/aarch64-linux-gnu/libasound.so.2 (0x0000e13bd2c10000)
+	libbz2.so.1.0 => /lib/aarch64-linux-gnu/libbz2.so.1.0 (0x0000e13bd2be0000)
+	libz.so.1 => /lib/aarch64-linux-gnu/libz.so.1 (0x0000e13bd2ba0000)
+	libopenh264.so.7 => /lib/aarch64-linux-gnu/libopenh264.so.7 (0x0000e13bd2a90000)
+	libXau.so.6 => /lib/aarch64-linux-gnu/libXau.so.6 (0x0000e13bd2a60000)
+	libXdmcp.so.6 => /lib/aarch64-linux-gnu/libXdmcp.so.6 (0x0000e13bd2a30000)
+	libstdc++.so.6 => /lib/aarch64-linux-gnu/libstdc++.so.6 (0x0000e13bd27a0000)
+	libgcc_s.so.1 => /lib/aarch64-linux-gnu/libgcc_s.so.1 (0x0000e13bd2760000)
+	libbsd.so.0 => /lib/aarch64-linux-gnu/libbsd.so.0 (0x0000e13bd2720000)
+	libmd.so.0 => /lib/aarch64-linux-gnu/libmd.so.0 (0x0000e13bd26f0000)
+== OpenH264 encoder ==
+ V....D libopenh264          OpenH264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)
+== forbidden linked codecs ==
+none

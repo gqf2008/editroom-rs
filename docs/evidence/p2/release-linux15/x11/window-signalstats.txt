@@ -1,0 +1,1 @@
+window YMAX=227 YAVG=59.3034

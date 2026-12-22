@@ -1,0 +1,34 @@
+FFmpeg corresponding-source information
+=======================================
+
+This package bundles FFmpeg 8.1.4 shared libraries and its ffmpeg/ffprobe
+command-line tools. FFmpeg is LGPL-2.1-or-later in this build; see
+FFmpeg-LICENSE and FFmpeg-COPYING.LGPLv2.1 in this directory.
+
+Upstream release source archive:
+  https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
+Expected SHA-256 of that archive:
+  8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
+Official source repository:
+  https://git.ffmpeg.org/ffmpeg.git
+
+Use the exact version/configuration below to obtain corresponding source and
+build replacement shared libraries/CLI tools. The build disabled GPL, nonfree
+and version3 options and enabled libopenh264:
+
+Bundled CLI version:
+ffmpeg version 8.1.4 Copyright (c) 2000-2026 the FFmpeg developers
+built with gcc 13 (Ubuntu 13.3.0-6ubuntu2~24.04.2)
+configuration: --prefix=/opt/ffmpeg-cli --disable-gpl --disable-nonfree --disable-version3 --disable-static --enable-shared --disable-doc --disable-htmlpages --disable-manpages --disable-podpages --disable-txtpages --enable-ffmpeg --enable-ffprobe --enable-libopenh264 --extra-ldflags='-Wl,-rpath,/opt/ffmpeg-cli/lib'
+libavutil      60. 26.104 / 60. 26.104
+libavcodec     62. 28.104 / 62. 28.104
+libavformat    62. 12.104 / 62. 12.104
+libavdevice    62.  3.104 / 62.  3.104
+libavfilter    11. 14.104 / 11. 14.104
+libswscale      9.  5.104 /  9.  5.104
+libswresample   6.  3.104 /  6.  3.104
+
+Exiting with exit code 0
+
+Bundled CLI configuration:
+--prefix=/opt/ffmpeg-cli --disable-gpl --disable-nonfree --disable-version3 --disable-static --enable-shared --disable-doc --disable-htmlpages --disable-manpages --disable-podpages --disable-txtpages --enable-ffmpeg --enable-ffprobe --enable-libopenh264 --extra-ldflags='-Wl,-rpath,/opt/ffmpeg-cli/lib'

@@ -1,0 +1,39 @@
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo 1.100.0 (3acc79c0c 2026-11-05)
+Ubuntu 24.04.5 LTS
+Linux 6.8.0-100-generic aarch64
+62.28.104
+62.12.104
+60.26.104
+9.5.104
+6.3.104
+libopenh264-7:arm64	2.4.1+dfsg-1
+libopenh264-dev:arm64	2.4.1+dfsg-1
+
+  configuration:
+    --prefix=/opt/ffmpeg
+    --disable-gpl
+    --disable-nonfree
+    --disable-version3
+    --disable-static
+    --enable-shared
+    --disable-doc
+    --disable-htmlpages
+    --disable-manpages
+    --disable-podpages
+    --disable-txtpages
+    --enable-ffmpeg
+    --enable-ffprobe
+    --extra-ldflags='-Wl,-rpath,/opt/ffmpeg/lib'
+
+Exiting with exit code 0
+== linked libavcodec ==
+	linux-vdso.so.1 (0x0000f78cedb4d000)
+	libswresample.so.6 => /opt/ffmpeg/lib/libswresample.so.6 (0x0000f78cec5e0000)
+	libavutil.so.60 => /opt/ffmpeg/lib/libavutil.so.60 (0x0000f78cec200000)
+	libm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000f78cec530000)
+	libz.so.1 => /lib/aarch64-linux-gnu/libz.so.1 (0x0000f78cec4f0000)
+	libc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000f78cec040000)
+	/lib/ld-linux-aarch64.so.1 (0x0000f78cedb10000)
+== pkg-config ==
+/opt/ffmpeg

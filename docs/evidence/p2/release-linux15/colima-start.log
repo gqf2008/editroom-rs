@@ -1,0 +1,58 @@
+time="2026-12-22T18:09:52+08:00" level=info msg="starting colima"
+time="2026-12-22T18:09:52+08:00" level=info msg="runtime: docker"
+time="2026-12-22T18:09:54+08:00" level=info msg="creating and starting ..." context=vm
+time="2026-12-22T18:09:55+08:00" level=info msg="Terminal is not available, proceeding without opening an editor"
+time="2026-12-22T18:09:55+08:00" level=info msg="Starting the instance \"colima\" with internal VM driver \"vz\""
+time="2026-12-22T18:09:55+08:00" level=info msg="Attempting to download the image" arch=aarch64 digest="sha512:9bfcd83dadc9bef46aaf44374624986bab4c948428ff7d4146a854f2bb77a2fc4f16ebd96e7c5ff1a855a70458c44e89da05f79c2d501525e6113d9ae9efa7da" location=/Volumes/DataExt/tmp/editroom-release-linux15/downloads/colima-core-v0.10.1/ubuntu-24.04-minimal-cloudimg-arm64-docker.qcow2
+time="2026-12-22T18:09:56+08:00" level=info msg="Downloaded the image from \"/Volumes/DataExt/tmp/editroom-release-linux15/downloads/colima-core-v0.10.1/ubuntu-24.04-minimal-cloudimg-arm64-docker.qcow2\""
+time="2026-12-22T18:09:58+08:00" level=info msg="[hostagent] hostagent socket created at /Volumes/DataExt/tmp/colima-editroom-release15/_lima/colima/ha.sock"
+time="2026-12-22T18:09:58+08:00" level=info msg="[hostagent] Starting VZ (hint: to watch the boot progress, see \"/Volumes/DataExt/tmp/colima-editroom-release15/_lima/colima/serial*.log\")"
+time="2026-12-22T18:09:58+08:00" level=info msg="[hostagent] Mounting disk \"colima\" on \"/mnt/lima-colima\""
+time="2026-12-22T18:09:58+08:00" level=info msg="[hostagent] [VZ] - vm state change: running"
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] SSH server does not seem to be running on vsock port, using usernet forwarder"
+time="2026-12-22T18:10:03+08:00" level=info msg="SSH Local Port: 51630"
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] Waiting for the essential requirement 1 of 3: \"ssh\""
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] The essential requirement 1 of 3 is satisfied"
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] Waiting for the essential requirement 2 of 3: \"user session is ready for ssh\""
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] The essential requirement 2 of 3 is satisfied"
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] Waiting for the essential requirement 3 of 3: \"Explicitly start ssh ControlMaster\""
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] The essential requirement 3 of 3 is satisfied"
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] Waiting for the guest agent to be running"
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] Forwarding \"/var/run/docker.sock\" (guest) to \"/Volumes/DataExt/tmp/colima-editroom-release15/default/docker.sock\" (host)"
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] Forwarding \"/var/run/containerd/containerd.sock\" (guest) to \"/Volumes/DataExt/tmp/colima-editroom-release15/default/containerd.sock\" (host)"
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] Forwarding \"/var/run/docker.sock\" (guest) to \"/Volumes/DataExt/tmp/colima-editroom-release15/docker.sock\" (host)"
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] Guest agent is running"
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] Waiting for the final requirement 1 of 1: \"boot scripts must have finished\""
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] Time sync: guest agent is alive, starting time synchronization"
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] Not forwarding TCP 0.0.0.0:22"
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] Not forwarding TCP [::]:22"
+time="2026-12-22T18:10:03+08:00" level=info msg="[hostagent] The final requirement 1 of 1 is satisfied"
+time="2026-12-22T18:10:03+08:00" level=info msg="READY. Run `limactl shell colima` to open the shell."
+bash: line 1: cd: /Volumes/DataExt/GitHub/editroom-rs: No such file or directory
+installing: 386 OK
+installing: amd64 OK
+{
+  "supported": [
+    "linux/arm64",
+    "linux/amd64",
+    "linux/386"
+  ],
+  "emulators": [
+    "python3.12",
+    "qemu-i386",
+    "qemu-x86_64"
+  ]
+}
+time="2026-12-22T18:10:04+08:00" level=info msg="provisioning ..." context=docker
+bash: line 1: cd: /Volumes/DataExt/GitHub/editroom-rs: No such file or directory
+bash: line 1: cd: /Volumes/DataExt/GitHub/editroom-rs: No such file or directory
+bash: line 1: cd: /Volumes/DataExt/GitHub/editroom-rs: No such file or directory
+bash: line 1: cd: /Volumes/DataExt/GitHub/editroom-rs: No such file or directory
+colima
+Successfully created context "colima"
+colima
+Current context is now "colima"
+time="2026-12-22T18:10:05+08:00" level=info msg="starting ..." context=docker
+bash: line 1: cd: /Volumes/DataExt/GitHub/editroom-rs: No such file or directory
+bash: line 1: cd: /Volumes/DataExt/GitHub/editroom-rs: No such file or directory
+time="2026-12-22T18:10:06+08:00" level=info msg=done

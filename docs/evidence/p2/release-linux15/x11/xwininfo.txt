@@ -1,0 +1,24 @@
+
+xwininfo: Window id: 0x200001 "editroom-rs"
+
+  Absolute upper-left X:  62
+  Absolute upper-left Y:  30
+  Relative upper-left X:  62
+  Relative upper-left Y:  30
+  Width: 1480
+  Height: 940
+  Depth: 32
+  Visual: 0x40
+  Visual Class: TrueColor
+  Border width: 0
+  Class: InputOutput
+  Colormap: 0x200002 (not installed)
+  Bit Gravity State: ForgetGravity
+  Window Gravity State: NorthWestGravity
+  Backing Store State: NotUseful
+  Save Under State: no
+  Map State: IsViewable
+  Override Redirect State: no
+  Corners:  +62+30  -58+30  -58-30  +62-30
+  -geometry 1480x940-58+30
+

@@ -1,0 +1,9 @@
+Editroom-0.1.0-aarch64.AppDir/usr/share/licenses/editroom/
+Editroom-0.1.0-aarch64.AppDir/usr/share/licenses/editroom/FFmpeg-COPYING.LGPLv2.1
+Editroom-0.1.0-aarch64.AppDir/usr/share/licenses/editroom/AppIcon-LICENSE.txt
+Editroom-0.1.0-aarch64.AppDir/usr/share/licenses/editroom/OpenH264-SOURCE-OFFER.txt
+Editroom-0.1.0-aarch64.AppDir/usr/share/licenses/editroom/Editroom-LICENSE
+Editroom-0.1.0-aarch64.AppDir/usr/share/licenses/editroom/FFmpeg-LICENSE
+Editroom-0.1.0-aarch64.AppDir/usr/share/licenses/editroom/OpenH264-COPYING
+Editroom-0.1.0-aarch64.AppDir/usr/share/licenses/editroom/THIRD-PARTY-NOTICES.txt
+Editroom-0.1.0-aarch64.AppDir/usr/share/licenses/editroom/FFmpeg-SOURCE-OFFER.txt
