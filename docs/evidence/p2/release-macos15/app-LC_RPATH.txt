@@ -1,0 +1,55 @@
+
+== Contents/MacOS/editroom-app ==
+          cmd LC_RPATH
+      cmdsize 48
+         path @executable_path/../Frameworks (offset 12)
+
+== Contents/MacOS/ffmpeg ==
+          cmd LC_RPATH
+      cmdsize 48
+         path @executable_path/../Frameworks (offset 12)
+
+== Contents/MacOS/ffprobe ==
+          cmd LC_RPATH
+      cmdsize 48
+         path @executable_path/../Frameworks (offset 12)
+
+== Contents/Frameworks/libavcodec.62.dylib ==
+          cmd LC_RPATH
+      cmdsize 32
+         path @loader_path (offset 12)
+
+== Contents/Frameworks/libavdevice.62.dylib ==
+          cmd LC_RPATH
+      cmdsize 32
+         path @loader_path (offset 12)
+
+== Contents/Frameworks/libavfilter.11.dylib ==
+          cmd LC_RPATH
+      cmdsize 32
+         path @loader_path (offset 12)
+
+== Contents/Frameworks/libavformat.62.dylib ==
+          cmd LC_RPATH
+      cmdsize 32
+         path @loader_path (offset 12)
+
+== Contents/Frameworks/libavutil.60.dylib ==
+          cmd LC_RPATH
+      cmdsize 32
+         path @loader_path (offset 12)
+
+== Contents/Frameworks/libopenh264.8.dylib ==
+          cmd LC_RPATH
+      cmdsize 32
+         path @loader_path (offset 12)
+
+== Contents/Frameworks/libswresample.6.dylib ==
+          cmd LC_RPATH
+      cmdsize 32
+         path @loader_path (offset 12)
+
+== Contents/Frameworks/libswscale.9.dylib ==
+          cmd LC_RPATH
+      cmdsize 32
+         path @loader_path (offset 12)

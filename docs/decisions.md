@@ -2,6 +2,25 @@
 
 > 重大决策留痕：背景、选项、结论、理由。按时间倒序。Owner 的硬约束优先于这里的任何一条。
 
+## D-021 · 2026-12-22 · macOS 发布包捆绑自建 LGPL FFmpeg 与 CLI，不依赖 Homebrew
+
+- **背景**：旧 `scripts/package-macos.sh` 只把本机可执行文件装进 `.app`：`otool -L` 仍指向
+  `/opt/homebrew/opt/ffmpeg/lib/libav*`，该 Homebrew FFmpeg 的配置含 `--enable-gpl`、libx264/libx265/libvmaf；
+  DMG 既不能在无 Homebrew 的机器上独立运行，也不能作为符合 `ARCHITECTURE.md` §8 约束的发布包。
+- **选项**：(a) 继续要求用户安装 Homebrew FFmpeg；(b) 从固定版本官方源码自建 LGPL-only 共享库和
+  ffmpeg/ffprobe，把非系统依赖闭包收进 app，改成 `@rpath` 并逐层签名；(c) 静态链接 FFmpeg。
+- **结论**：(b)。新增 `scripts/build-ffmpeg-lgpl.sh` 固定 FFmpeg 8.1.4 与 OpenH264 2.7.0 的源码 URL 和
+  SHA-256；configure 禁用 GPL/nonfree/version3、静态库、文档、debug 与全部第三方自动探测，只显式启用
+  BSD 许可的 OpenH264 以及 Apple VideoToolbox/AudioToolbox。`scripts/package-macos.sh` 必须接收该前缀，
+  把库和 CLI 分别装进 `Contents/Frameworks` 与 `Contents/MacOS`，递归拒绝其它绝对外部依赖，
+  附 LGPL/OpenH264 许可和对应源码获取说明；Developer ID 签名按 dylib → CLI → app 顺序执行，
+  失败时整个包一致回退 ad-hoc，不自动调用 notarytool、staple、推送或发布。
+- **理由**：动态库 `@rpath` 自包含同时满足用户双击即用和 LGPL 可替换性；`--disable-autodetect` 比逐个
+  猜测 Homebrew 库更能防止构建机环境污染产物。OpenH264 提供无 VideoToolbox 时的 H.264 软件兜底，
+  HEVC 仍依赖 VideoToolbox。源码归档摘要、构建配置和 `otool` 证据可复跑审计。
+- **边界**：本机 Developer ID 签名不是公证；隔离环境测试也不是一台从未安装 Homebrew 的实体 Mac。
+  公证、stapling 和对外发布仍由 Owner 逐次授权。Linux/Windows 打包不由此决策改变。
+
 ## D-020 · 2026-12-22 · macOS 外部终止用运行时 `applicationShouldTerminate:` 钩子接入未保存面板（issue 26）
 
 - **背景**：应用内的红按钮、⌘Q、Quit 菜单与未保存面板已走 `plan_exit` / `UnsavedFlow` / `perform_exit`（issue 24/27），

@@ -1,0 +1,1 @@
+editroom-app: macOS external termination hook installed (applicationShouldTerminate:)

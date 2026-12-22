@@ -1,0 +1,20 @@
+{
+    "programs": [
+
+    ],
+    "stream_groups": [
+
+    ],
+    "streams": [
+        {
+            "codec_name": "h264",
+            "width": 320,
+            "height": 180,
+            "nb_frames": "30"
+        }
+    ],
+    "format": {
+        "duration": "1.000000",
+        "size": "58301"
+    }
+}

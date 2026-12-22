@@ -1,0 +1,12 @@
+ffmpeg version 8.1.4 Copyright (c) 2000-2026 the FFmpeg developers
+built with Apple clang version 21.0.0 (clang-2100.1.1.101)
+configuration: --prefix=/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64 --disable-gpl --disable-nonfree --disable-version3 --enable-shared --disable-static --disable-doc --disable-htmlpages --disable-manpages --disable-podpages --disable-txtpages --disable-debug --disable-ffplay --enable-ffmpeg --enable-ffprobe --disable-autodetect --enable-libopenh264 --enable-videotoolbox --enable-audiotoolbox --disable-libx264 --disable-libx265 --disable-libxvid --disable-libvmaf --disable-libfdk-aac --disable-libopencore-amrnb --disable-libopencore-amrwb --disable-libvo-amrwbenc --disable-libkvazaar --extra-cflags=-I/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/include --extra-ldflags=-L/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib
+libavutil      60. 26.104 / 60. 26.104
+libavcodec     62. 28.104 / 62. 28.104
+libavformat    62. 12.104 / 62. 12.104
+libavdevice    62.  3.104 / 62.  3.104
+libavfilter    11. 14.104 / 11. 14.104
+libswscale      9.  5.104 /  9.  5.104
+libswresample   6.  3.104 /  6.  3.104
+
+Exiting with exit code 0

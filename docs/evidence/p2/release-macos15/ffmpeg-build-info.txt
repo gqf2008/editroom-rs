@@ -1,0 +1,8 @@
+ffmpeg_version=8.1.4
+ffmpeg_url=https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
+ffmpeg_sha256=8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
+openh264_version=2.7.0
+openh264_url=https://github.com/cisco/openh264/archive/refs/tags/v2.7.0.tar.gz
+openh264_sha256=5178775c8b440073e70920e97d195efff721c0e56d0a78cc82c919e95d54924d
+architecture=arm64
+configure=--prefix=/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64 --disable-gpl --disable-nonfree --disable-version3 --enable-shared --disable-static --disable-doc --disable-htmlpages --disable-manpages --disable-podpages --disable-txtpages --disable-debug --disable-ffplay --enable-ffmpeg --enable-ffprobe --disable-autodetect --enable-libopenh264 --enable-videotoolbox --enable-audiotoolbox --disable-libx264 --disable-libx265 --disable-libxvid --disable-libvmaf --disable-libfdk-aac --disable-libopencore-amrnb --disable-libopencore-amrwb --disable-libvo-amrwbenc --disable-libkvazaar --extra-cflags=-I/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/include --extra-ldflags=-L/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib

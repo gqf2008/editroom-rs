@@ -1,0 +1,3 @@
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app: rejected
+source=Unnotarized Developer ID
+origin=Developer ID Application (local identity redacted)

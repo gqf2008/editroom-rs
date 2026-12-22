@@ -1,0 +1,58 @@
+ffmpeg version 8.1.4 Copyright (c) 2000-2026 the FFmpeg developers
+
+This Editroom bundle contains an unmodified upstream FFmpeg 8.1.4
+shared-library and command-line build, plus Cisco OpenH264 2.7.0.
+FFmpeg is distributed under GNU LGPL version 2.1 or later as described in the
+accompanying LICENSE.md, COPYING.LGPLv2.1 and COPYING.LGPLv3 files. OpenH264's
+BSD license and copyright are in OpenH264-LICENSE.txt.
+
+FFmpeg source archive:
+  https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
+  SHA-256: 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
+OpenH264 source archive:
+  https://github.com/cisco/openh264/archive/refs/tags/v2.7.0.tar.gz
+  SHA-256: 5178775c8b440073e70920e97d195efff721c0e56d0a78cc82c919e95d54924d
+
+The exact FFmpeg configure arguments are reproduced below. --disable-gpl,
+--disable-nonfree and --disable-version3 keep this build in the LGPL
+configuration; --disable-autodetect prevents build-host libraries from being
+picked up. VideoToolbox and AudioToolbox are Apple system frameworks.
+OpenH264 is the explicitly enabled, BSD-licensed H.264 software encoder.
+
+  --prefix=/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64
+  --disable-gpl
+  --disable-nonfree
+  --disable-version3
+  --enable-shared
+  --disable-static
+  --disable-doc
+  --disable-htmlpages
+  --disable-manpages
+  --disable-podpages
+  --disable-txtpages
+  --disable-debug
+  --disable-ffplay
+  --enable-ffmpeg
+  --enable-ffprobe
+  --disable-autodetect
+  --enable-libopenh264
+  --enable-videotoolbox
+  --enable-audiotoolbox
+  --disable-libx264
+  --disable-libx265
+  --disable-libxvid
+  --disable-libvmaf
+  --disable-libfdk-aac
+  --disable-libopencore-amrnb
+  --disable-libopencore-amrwb
+  --disable-libvo-amrwbenc
+  --disable-libkvazaar
+  --extra-cflags=-I/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/include
+  --extra-ldflags=-L/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib
+
+To replace the bundled FFmpeg, build the corresponding source with compatible
+configure options and replace the @rpath libraries and command-line tools in
+Editroom.app, preserving their install names and signatures. Source archive
+URLs above are the corresponding-source availability contact for this package.
+No patent license is granted by this notice; codec patent clearance remains a
+distribution responsibility.

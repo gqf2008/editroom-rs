@@ -1,0 +1,2 @@
+codesign_verify_rc=0
+spctl_rc=3 (expected nonzero while not notarized)

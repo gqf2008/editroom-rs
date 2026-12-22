@@ -1,0 +1,11 @@
+#define FFMPEG_LICENSE "LGPL version 2.1 or later"
+
+External libraries:
+libopenh264
+
+External libraries providing hardware acceleration:
+audiotoolbox            videotoolbox
+
+Libraries:
+avcodec                 avformat                swscale
+avdevice                avutil

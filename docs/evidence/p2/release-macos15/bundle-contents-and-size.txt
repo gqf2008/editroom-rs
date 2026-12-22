@@ -1,0 +1,21 @@
+Final bundle files (byte sizes):
+12885440 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavcodec.62.dylib
+60624 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavdevice.62.dylib
+3894736 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavfilter.11.dylib
+2565632 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavformat.62.dylib
+739904 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavutil.60.dylib
+1187392 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libopenh264.8.dylib
+121184 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libswresample.6.dylib
+1177568 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libswscale.9.dylib
+30279680 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/MacOS/editroom-app
+441680 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/MacOS/ffmpeg
+237216 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/MacOS/ffprobe
+26517 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Resources/FFmpeg/COPYING.LGPLv2.1
+7651 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Resources/FFmpeg/COPYING.LGPLv3
+2314 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Resources/FFmpeg/FFmpeg-NOTICE.txt
+4346 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Resources/FFmpeg/LICENSE.md
+1295 /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Resources/FFmpeg/OpenH264-LICENSE.txt
+
+app_disk_usage_kib=53512
+dmg_bytes=25161713
+4d929d16fe592e1384533aaa8b75e58b495ec861ba7f1eb114f61e3dc03e5e6a  /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom-0.1.0-macos-arm64.dmg

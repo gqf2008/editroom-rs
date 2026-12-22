@@ -1,0 +1,70 @@
+package-macos: building editroom-app release against the LGPL prefix (jobs=3, target=/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.70s
+package-macos: bundled libavcodec.62.dylib
+package-macos: bundled libswresample.6.dylib
+package-macos: bundled libavutil.60.dylib
+package-macos: bundled libopenh264.8.dylib
+package-macos: bundled libavformat.62.dylib
+package-macos: bundled libswscale.9.dylib
+package-macos: bundled libavdevice.62.dylib
+package-macos: bundled libavfilter.11.dylib
+package-macos: signing nested code and app with the requested Developer ID
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavcodec.62.dylib: replacing existing signature
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavdevice.62.dylib: replacing existing signature
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavfilter.11.dylib: replacing existing signature
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavformat.62.dylib: replacing existing signature
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavutil.60.dylib: replacing existing signature
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libopenh264.8.dylib: replacing existing signature
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libswresample.6.dylib: replacing existing signature
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libswscale.9.dylib: replacing existing signature
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/MacOS/ffmpeg: replacing existing signature
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/MacOS/ffprobe: replacing existing signature
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app: replacing existing signature
+--prepared:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/MacOS/ffprobe
+--validated:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/MacOS/ffprobe
+--prepared:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/MacOS/ffmpeg
+--validated:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/MacOS/ffmpeg
+--prepared:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libopenh264.8.dylib
+--validated:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libopenh264.8.dylib
+--prepared:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavformat.62.dylib
+--validated:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavformat.62.dylib
+--prepared:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libswresample.6.dylib
+--validated:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libswresample.6.dylib
+--prepared:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libswscale.9.dylib
+--prepared:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavdevice.62.dylib
+--validated:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libswscale.9.dylib
+--validated:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavdevice.62.dylib
+--prepared:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavutil.60.dylib
+--validated:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavutil.60.dylib
+--prepared:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavfilter.11.dylib
+--validated:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavfilter.11.dylib
+--prepared:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavcodec.62.dylib
+--validated:/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Frameworks/libavcodec.62.dylib
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app: valid on disk
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app: satisfies its Designated Requirement
+package-macos: clean-environment import/append/export verification
+package-macos: clean export OK; stdout is empty and bundled ffprobe found video
+created: /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom-0.1.0-macos-arm64.dmghdiutil: WARNING: 'hdiutil create -volname -format ...' is deprecated. Please use 'diskutil image create from/blank --volumeName --format ...' instead.
+
+正在检查“Protective Master Boot Record（MBR：0）”的校验和…
+Protective Master Boot Record（MBR：0）：已验证CRC32 $F548CEE1
+正在检查“GPT Header（Primary GPT Header：1）”的校验和…
+    GPT Header（Primary GPT Header：1）：已验证CRC32 $101362DF
+正在检查“GPT Partition Data（Primary GPT Table：2）”的校验和…
+GPT Partition Data（Primary GPT Table：已验证CRC32 $DBE8B6EA
+正在检查“（Apple_Free：3）”的校验和…
+                      （Apple_Free：3）：已验证CRC32 $00000000
+正在检查“disk image（Apple_APFS：4）”的校验和…
+            disk image（Apple_APFS：4）：已验证CRC32 $906C9341
+正在检查“（Apple_Free：5）”的校验和…
+                      （Apple_Free：5）：已验证CRC32 $00000000
+正在检查“GPT Partition Data（Backup GPT Table：6）”的校验和…
+GPT Partition Data（Backup GPT Table：：已验证CRC32 $DBE8B6EA
+正在检查“GPT Header（Backup GPT Header：7）”的校验和…
+     GPT Header（Backup GPT Header：7）：已验证CRC32 $278188EC
+已验证CRC32 $F39D6300
+hdiutil: verify: checksum of "/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom-0.1.0-macos-arm64.dmg" is VALID
+package-macos: app  /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app ( 52M)
+package-macos: dmg  /Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom-0.1.0-macos-arm64.dmg (25161713 bytes,  24M)
+package-macos: sha256 4d929d16fe592e1384533aaa8b75e58b495ec861ba7f1eb114f61e3dc03e5e6a
+package-macos: signature developer-id-hardened-runtime (NOT notarized)
