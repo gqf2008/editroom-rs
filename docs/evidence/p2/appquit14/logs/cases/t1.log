@@ -1,3 +1,4 @@
 editroom-app: opening /Volumes/DataExt/tmp/appquit14/runs/t1.room
 editroom-app: macOS external termination hook installed (applicationShouldTerminate:)
+2026-12-22 16:53:01.640 editroom-app[39898:150655949] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
 editroom-app: stats: no player open

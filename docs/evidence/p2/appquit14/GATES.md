@@ -14,7 +14,10 @@
 | 重复台账 | `scripts/dup-ledger.py --check` | 0 | `logs/gates/dup-ledger.log` |
 | 重复台账自测 | `scripts/dup-ledger.py --selftest` | 0 | `logs/gates/dup-ledger-selftest.log` |
 | 冒烟 | `ln -s /Volumes/DataExt/GitHub/editroom-rs/.media .media && CARGO_JOBS=3 scripts/smoke.sh`（跑完 `rm .media` 符号链接） | 0 | `logs/gates/smoke.log`：`SMOKE OK: window rendered a non-blank frame`、`captured 2940x1846 px, 202094 colours` |
-| 真窗口 | `docs/evidence/p2/appquit14/tools/run.sh`（解锁会话，最终二进制 sha256 `388a8de3…`，16:44:59–16:45:58） | 0（PASS=7 FAIL=0；T1 `--stats` 恰好 1 行） | `logs/run.log`、`shots/`、`logs/cases/` |
+| 真窗口 | `docs/evidence/p2/appquit14/tools/run.sh`（解锁会话，最终二进制 sha256 `388a8de3…`，16:52:58–16:53:54） | 0（PASS=7 FAIL=0；T1 `--stats` 恰好 1 行；13 张截图全部本轮 rc=0 新写 mtime 16:53:07–16:53:53） | `logs/run.log`、`shots/`、`logs/cases/` |
 
 说明：`--selftest` 的负向夹具会先打印 `UNLISTED duplicate: ...planted_copy.rs ~ ...real_models.rs`（预期输出），
 随后打印 `selftest ok` 并退出 0。
+本次证据完整性修复（`tools/run.sh` 的 fresh-shot 检查、`frontpid`、T6 重拍）只改 `tools/` 与证据文件，未改
+`crates/` 产品代码（`git diff 9fc659d -- crates/` 为空），因此上面的 fmt/clippy/test/smoke 结果仍对应同一产品代码；
+`tools/*.sh` 已 `bash -n` 检查，`run.sh` 已端到端重跑（16:52:58–16:53:54，PASS=7 FAIL=0，13 张截图全部本轮 rc=0 新写）。

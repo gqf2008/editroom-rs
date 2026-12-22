@@ -17,6 +17,7 @@ T=/Volumes/DataExt/tmp/appquit14
 BIN="$T/bin"
 WINCTL="$BIN/winctl"
 TERMINATE="$BIN/terminate"
+FRONTPID="$BIN/frontpid"
 APP="${APP:-${CARGO_TARGET_DIR:-$REPO/target}/debug/editroom-app}"
 SETTINGS="$T/fixture/appquit14.settings.json"
 FIXTURE="$T/fixture/appquit14.room"
@@ -25,6 +26,9 @@ RUNS="$T/runs"
 SHOTS="$EV/shots"
 LOGS="$EV/logs"
 mkdir -p "$RUNS" "$SHOTS" "$LOGS"
+# Every shot in the final round must be written by this run: drop earlier
+# images so a failed capture can never be checked against a stale file.
+rm -f "$SHOTS"/*.png
 LOG="$LOGS/run.log"
 : > "$LOG"
 say() { printf '%s\n' "$*" | tee -a "$LOG"; }
@@ -36,6 +40,7 @@ APP_PID=""
 WID=""
 WX=0; WY=0; WW=0; WH=0
 LAST_TAG=""
+SHOT_FAILS=0
 
 lock_state() {
   local s
@@ -75,17 +80,22 @@ launch() { # launch <tag> [app args...]
   front || true
 }
 
-# Brings our app frontmost and checks it really is (another session's app can
-# take focus / cover the window; a covered window screenshots stale content
-# and synthetic clicks land on the cover).
+# Brings our app frontmost and checks it really is (another session's app or
+# chat client can take focus / cover the window; a covered window screenshots
+# stale content or fails to capture, and synthetic clicks land on the cover).
+# Tries NSRunningApplication.activate, AXRaise and System Events frontmost.
 front() {
   local f="" try
-  for try in 1 2 3 4 5 6; do
+  for try in 1 2 3 4 5 6 7 8; do
     "$WINCTL" activate "$APP_PID" >/dev/null 2>&1 || true
-    sleep 0.3
-    f="$(osascript -e 'tell application "System Events" to get unix id of first process whose frontmost is true' 2>/dev/null)"
+    osascript -e "tell application \"System Events\" to tell (first process whose unix id is $APP_PID) to perform action \"AXRaise\" of window 1" >/dev/null 2>&1 || true
+    sleep 0.25
+    f="$("$FRONTPID" 2>/dev/null)"
     if [ "$f" = "$APP_PID" ]; then say "frontmost=$f (app=$APP_PID)"; return 0; fi
-    sleep 0.3
+    osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $APP_PID) to true" >/dev/null 2>&1 || true
+    sleep 0.25
+    f="$("$FRONTPID" 2>/dev/null)"
+    if [ "$f" = "$APP_PID" ]; then say "frontmost=$f (app=$APP_PID)"; return 0; fi
   done
   say "frontmost=$f (app=$APP_PID) -> NOT FRONTMOST"
   return 1
@@ -105,7 +115,29 @@ wait_exit() { # wait_exit <timeout-seconds> -> prints "exited rc=<n>" / "still a
   [ "$rc" = "0" ]
 }
 
-shot() { front >/dev/null 2>&1 || true; sleep 0.15; screencapture -x -o -l "$WID" "$SHOTS/$1.png" 2>/dev/null; say "shot $1.png rc=$? size=$(wc -c < "$SHOTS/$1.png" 2>/dev/null | tr -d ' ')"; }
+# Takes a fresh screenshot: any previous file of the same name is removed
+# first, so neither a failed capture nor a stale earlier-round image can
+# satisfy panelcheck. Fails (and increments SHOT_FAILS) when screencapture
+# returns non-zero or no non-empty file was written this call.
+shot() { # shot <name> -> 0 only when a fresh screenshot was written now
+  local name="$1" path="$SHOTS/$1.png" rc size mtime
+  rm -f "$path"
+  front >/dev/null 2>&1 || true
+  sleep 0.15
+  screencapture -x -o -l "$WID" "$path" 2>/dev/null
+  rc=$?
+  if [ "$rc" -ne 0 ] || [ ! -s "$path" ]; then
+    size="$(wc -c < "$path" 2>/dev/null | tr -d ' ')"
+    say "shot $name FAIL rc=$rc file=${size:-missing} (removed)"
+    rm -f "$path"
+    SHOT_FAILS=$((SHOT_FAILS + 1))
+    return 1
+  fi
+  size="$(wc -c < "$path" | tr -d ' ')"
+  mtime="$(stat -f '%Sm' -t '%F %T' "$path")"
+  say "shot $name rc=$rc size=$size mtime=$mtime"
+  return 0
+}
 
 panel_button() { # panel_button cancel|discard|save -> global click point
   local left=$(( WX + (WW - 480) / 2 )) cy=$(( WY + 429 ))
@@ -138,6 +170,10 @@ room_sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 room_counts() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["project"]; print("assets=%d clips=%d" % (len(d.get("assets",[])), len(d.get("clips",[]))))' "$1"; }
 
 check_panel() { # check_panel <name> <before.png>
+  if [ ! -s "$SHOTS/$2.png" ] || [ ! -s "$SHOTS/$1.png" ]; then
+    say "panelcheck $1: missing screenshot (before=$([ -s "$SHOTS/$2.png" ] && echo ok || echo missing) panel=$([ -s "$SHOTS/$1.png" ] && echo ok || echo missing))"
+    return 1
+  fi
   python3 "$PANELCHECK" "$SHOTS/$2.png" "$SHOTS/$1.png" | tee -a "$LOG"
   return "${PIPESTATUS[0]}"
 }
@@ -176,6 +212,7 @@ fi
 # ---- T2: dirty project, external termination -> Later + panel; Cancel mouse
 say ""
 say "== T2 dirty project external termination: panel (Later), Cancel by mouse click, then Discard by ⌘D =="
+SHOT_FAILS=0
 ROOM=$(fresh_room t2)
 SHA_BEFORE=$(room_sha "$ROOM")
 COUNTS_BEFORE=$(room_counts "$ROOM")
@@ -200,7 +237,7 @@ key 2 cmd   # ⌘D = Discard
 OUT=$(wait_exit 12); say "$OUT"
 SHA_AFTER=$(room_sha "$ROOM")
 say "room sha before=$SHA_BEFORE after=$SHA_AFTER unchanged=$([ "$SHA_BEFORE" = "$SHA_AFTER" ] && echo yes || echo no)"
-if [ "$terminate_alive" = 1 ] && [ "$PC" = 0 ] && [ "$cancel_alive" = 1 ] && [ "$after_cancel_dirty" = 1 ] && [ "$PC2" = 0 ] && [ "$SHA_BEFORE" = "$SHA_AFTER" ] && echo "$OUT" | grep -q 'exited rc=0'; then
+if [ "$SHOT_FAILS" = 0 ] && [ "$terminate_alive" = 1 ] && [ "$PC" = 0 ] && [ "$cancel_alive" = 1 ] && [ "$after_cancel_dirty" = 1 ] && [ "$PC2" = 0 ] && [ "$SHA_BEFORE" = "$SHA_AFTER" ] && echo "$OUT" | grep -q 'exited rc=0'; then
   verdict 1 T2-external-cancel-discard
 else
   verdict 0 T2-external-cancel-discard
@@ -209,6 +246,7 @@ fi
 # ---- T3: dirty project, external termination -> Save (Enter) writes + exits
 say ""
 say "== T3 dirty project external termination: Save (Enter) writes the edit and exits rc 0 =="
+SHOT_FAILS=0
 ROOM=$(fresh_room t3)
 SHA_BEFORE=$(room_sha "$ROOM")
 COUNTS_BEFORE=$(room_counts "$ROOM")
@@ -223,7 +261,7 @@ OUT=$(wait_exit 15); say "$OUT"
 SHA_AFTER=$(room_sha "$ROOM")
 COUNTS_AFTER=$(room_counts "$ROOM")
 say "room sha before=$SHA_BEFORE after=$SHA_AFTER changed=$([ "$SHA_BEFORE" != "$SHA_AFTER" ] && echo yes || echo no) counts $COUNTS_BEFORE -> $COUNTS_AFTER"
-if [ "$t3_alive" = 1 ] && [ "$PC" = 0 ] && echo "$OUT" | grep -q 'exited rc=0' && [ "$SHA_BEFORE" != "$SHA_AFTER" ] && [ "$COUNTS_BEFORE" != "$COUNTS_AFTER" ]; then
+if [ "$SHOT_FAILS" = 0 ] && [ "$t3_alive" = 1 ] && [ "$PC" = 0 ] && echo "$OUT" | grep -q 'exited rc=0' && [ "$SHA_BEFORE" != "$SHA_AFTER" ] && [ "$COUNTS_BEFORE" != "$COUNTS_AFTER" ]; then
   verdict 1 T3-external-save
 else
   verdict 0 T3-external-save
@@ -232,6 +270,7 @@ fi
 # ---- T4: in-app ⌘Q regression (panel, Escape cancel, Discard exits once)
 say ""
 say "== T4 in-app ⌘Q regression: dirty panel, Escape Cancel, then ⌘Q + ⌘D Discard exits rc 0 (no re-ask) =="
+SHOT_FAILS=0
 ROOM=$(fresh_room t4)
 SHA_BEFORE=$(room_sha "$ROOM")
 launch t4 --open "$ROOM" --import "$MEDIA" --append --size 1200x800 || exit 1
@@ -249,7 +288,7 @@ key 2 cmd    # ⌘D Discard
 OUT=$(wait_exit 12); say "$OUT"
 SHA_AFTER=$(room_sha "$ROOM")
 say "room sha unchanged=$([ "$SHA_BEFORE" = "$SHA_AFTER" ] && echo yes || echo no)"
-if [ "$t4_alive" = 1 ] && [ "$PC" = 0 ] && [ "$t4_cancel_alive" = 1 ] && [ "$SHA_BEFORE" = "$SHA_AFTER" ] && echo "$OUT" | grep -q 'exited rc=0'; then
+if [ "$SHOT_FAILS" = 0 ] && [ "$t4_alive" = 1 ] && [ "$PC" = 0 ] && [ "$t4_cancel_alive" = 1 ] && [ "$SHA_BEFORE" = "$SHA_AFTER" ] && echo "$OUT" | grep -q 'exited rc=0'; then
   verdict 1 T4-inapp-quit-discard
 else
   verdict 0 T4-inapp-quit-discard
@@ -278,6 +317,7 @@ fi
 # ---- T5: red button on a dirty project still raises the panel -------------
 say ""
 say "== T5 red window button on a dirty project (AXPress close button) =="
+SHOT_FAILS=0
 ROOM=$(fresh_room t5)
 launch t5 --open "$ROOM" --import "$MEDIA" --append --size 1200x800 || exit 1
 sleep 1.0
@@ -292,11 +332,12 @@ shot T5-panel
 check_panel T5-panel T5-before; PC=$?
 key 53
 alive && t5_cancel=1 || t5_cancel=0
-if [ "$t5_alive" = 1 ] && [ "$PC" = 0 ] && [ "$t5_cancel" = 1 ]; then verdict 1 T5-red-button-dirty; else verdict 0 T5-red-button-dirty; fi
+if [ "$SHOT_FAILS" = 0 ] && [ "$t5_alive" = 1 ] && [ "$PC" = 0 ] && [ "$t5_cancel" = 1 ]; then verdict 1 T5-red-button-dirty; else verdict 0 T5-red-button-dirty; fi
 
 # ---- T6: Quit menu on a dirty project still raises the panel --------------
 say ""
 say "== T6 Quit menu item on a dirty project (System Events menu click) =="
+SHOT_FAILS=0
 ROOM=$(fresh_room t6)
 launch t6 --open "$ROOM" --import "$MEDIA" --append --size 1200x800 || exit 1
 shot T6-before
@@ -304,10 +345,22 @@ M="$(osascript -e "tell application \"System Events\" to tell (first process who
 say "menu Quit click: $M"
 sleep 1.0
 alive && t6_alive=1 || t6_alive=0
-shot T6-panel
+if ! shot T6-panel; then
+  # Focus was stolen (e.g. a chat app took frontmost and covered the window):
+  # wake the app, re-trigger the Quit menu item (the panel is already up;
+  # a repeated Quit keeps it) and try the fresh capture once more.
+  say "T6 retry: waking app and re-triggering Quit menu"
+  front || true
+  sleep 0.5
+  M2="$(osascript -e "tell application \"System Events\" to tell (first process whose unix id is $APP_PID) to click menu item \"Quit editroom-rs\" of menu 1 of menu bar item \"editroom-app\" of menu bar 1" 2>&1)"
+  say "menu Quit click (retry): $M2"
+  sleep 0.8
+  alive && t6_alive=1 || t6_alive=0
+  shot T6-panel || true
+fi
 check_panel T6-panel T6-before; PC=$?
 key 53
-if [ "$t6_alive" = 1 ] && [ "$PC" = 0 ]; then verdict 1 T6-quit-menu-dirty; else verdict 0 T6-quit-menu-dirty; fi
+if [ "$SHOT_FAILS" = 0 ] && [ "$t6_alive" = 1 ] && [ "$PC" = 0 ]; then verdict 1 T6-quit-menu-dirty; else verdict 0 T6-quit-menu-dirty; fi
 
 cleanup_app
 say ""

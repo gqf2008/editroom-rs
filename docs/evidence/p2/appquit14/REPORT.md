@@ -115,17 +115,22 @@ sender `NSApplication *` `@`）；真实窗口已确认 AppKit 调到了这个�
 ## 5. 真窗口验证（2026-12-22，解锁会话）
 
 - 会话：**解锁**（`ioreg -n Root -d1 -a | plutil …` 无 `CGSSessionScreenIsLocked`，脚本记录开始/结束均 unlocked；
-  **16:44:59–16:45:58 +0800**）。机器 Mac16,12 / macOS 27.2.1（Darwin 27.2.0）。
+  **16:52:58–16:53:54 +0800**）。机器 Mac16,12 / macOS 27.2.1（Darwin 27.2.0）。
 - 二进制：`/Volumes/DataExt/tmp/cargo-targets/appquit14-7afe03cd/debug/editroom-app`（`cargo build -p editroom-app --features evidence -j 3`，
   sha256 见 `logs/run.log` 的 `app_sha256`）。隔离设置 `EDITROOM_SETTINGS_PATH` = `{app.language: en}`。
 - 夹具：`tools/setup.sh` 把 `$REPO/.media/clip-{a,b}.mp4` 复制到 `/Volumes/DataExt/tmp/appquit14/media/`（worktree 没有
   `.media` 时用临时符号链接指向主 checkout 的 `.media` 提供源，跑完删除），再用应用自身生成 `appquit14.room`
   （scratch 的 `clip-a.mp4` 追加到 V1/A1），使 room 引用 scratch 的稳定路径；
   脏工程 = `--open room --import <scratch>/clip-b.mp4 --append --size 1200x800`。
-- 环境干扰与处理：本机另有会话的窗口可能抢焦点/遮挡（复跑时遇到，截图与点击被覆盖窗口干扰）；
-  `tools/run.sh` 在每次 `shot` 与面板点击前 `winctl activate` 并用 System Events 校验 frontmost 是本应用（`front`，记录在日志里），
-  最终这轮运行 T2–T6 全部命中正常窗口（`full_mean` 52.30→50.99、中心 59.29→48.83）；一次 T6 前的 `NOT FRONTMOST`
-  重试后重试成功（T6 面板判定 PASS）。
+- 环境干扰与处理：本机另有会话的窗口/聊天客户端（Feishu，pid 22022）可能抢焦点并遮挡本窗口（早前一轮遇到，
+  T6 的 `screencapture` 返回 rc=1 却又和上一轮的旧 `T6-panel.png` 比较而误判 PASS —— 已修复见下）。
+  `tools/run.sh` 现在：(a) `shot()` 先 `rm -f` 同名旧图，再用 `screencapture -x -o -l WID` 重拍并记录 rc/size/mtime；
+  rc≠0 或文件缺失/为空 → 打印 `shot <name> FAIL`、删除文件、`SHOT_FAILS++`，每个场景的 verdict 都要求 `SHOT_FAILS=0`；
+  `check_panel` 对缺失文件直接判红；脚本开头清空 `shots/*.png`。(b) `front()` 每轮交替尝试
+  `NSRunningApplication.activate`、AXRaise、System Events `set frontmost`，并用 `tools/frontpid`（NSWorkspace）校验
+  frontmost 是本应用；T6 若第一次截图失败会唤醒窗口、再点一次 Quit 菜单项并重拍一次。最终这轮运行所有 `front()` 一次命中
+  （日志里没有 `NOT FRONTMOST`），所有截图均为本轮新写（mtime 16:53:07–16:53:53、rc=0，见 `logs/run.log`），
+  `T6-panel.png`（16:53:53，428,457 B）与 `T6-before.png`（16:53:50，429,896 B）都来自本轮，panelcheck PASS。
 - 外部终止触发：`tools/terminate.swift`（`NSRunningApplication(processIdentifier:).terminate()`，发
   `kAEQuitApplication` AppleEvent —— 与 Dock Quit / 注销 / 关机同一路径；AppKit 在 `-[NSApplication terminate:]`
   里调 `applicationShouldTerminate:`）。脚本 `tools/run.sh`；完整输出 `logs/run.log`，每例 stderr `logs/cases/t*.log`，
@@ -136,12 +141,12 @@ sender `NSApplication *` `@`）；真实窗口已确认 AppKit 调到了这个�
 | T1 | 干净工程（`--stats`）+ 外部终止 | **PASS**：立即退出 rc 0，无面板；启动日志有钩子安装成功行（1 行）；`--stats` 恰好 1 行（`editroom-app: stats: no player open`） | `logs/run.log`，`logs/cases/t1.log` |
 | T2 | 脏工程 + 外部终止 | **PASS**：进程保持（NSTerminateLater），面板出现（中心平均亮度 59.29→48.83，变化 203,056 px，bbox (720,674)-(1680,927)） | `shots/T2-before.png`、`T2-panel.png` |
 | T2a | 面板 **鼠标点击 Cancel** | **PASS**：进程仍在；截图与终止前逐字节相同（sha 唯一 1 个）；第二次外部终止仍弹面板（脏状态保留） | `shots/T2-after-cancel.png`、`T2-panel2.png` |
-| T2b | 面板 **⌘D Discard** | **PASS**：退出 rc 0；room 文件 sha 不变（`261c5a71…` → `261c5a71…`） | `logs/run.log`、`logs/cases/t2.log` |
-| T3 | 脏工程 + 外部终止 + **Enter Save** | **PASS**：面板出现；退出 rc 0；room 文件写出（sha `261c5a71…`→`4b50ddf5…`，assets 1→2、clips 2→4） | `shots/T3-before.png`、`T3-panel.png`、`logs/cases/t3.log` |
+| T2b | 面板 **⌘D Discard** | **PASS**：退出 rc 0；room 文件 sha 不变（`c4da1632…` → `c4da1632…`） | `logs/run.log`、`logs/cases/t2.log` |
+| T3 | 脏工程 + 外部终止 + **Enter Save** | **PASS**：面板出现；退出 rc 0；room 文件写出（sha `c4da1632…`→`86820d5b…`，assets 1→2、clips 2→4） | `shots/T3-before.png`、`T3-panel.png`、`logs/cases/t3.log` |
 | T4 | 应用内 **⌘Q** 回归（脏） | **PASS**：面板出现；Escape Cancel 留窗（截图与之前相同）；再 ⌘Q + ⌘D Discard → rc 0、文件 sha 不变（无二次询问） | `shots/T4-panel.png`、`T4-after-cancel.png` |
 | T4b | 应用内 **⌘Q + Enter Save** | **PASS**：写出文件（assets 1→2、clips 2→4）后 rc 0 | `logs/run.log` |
 | T5 | 红按钮（AXPress `close button`）脏工程 | **PASS**：窗口仍在、进程在、面板出现（drop 10.47）；Escape 后仍活 | `shots/T5-before.png`、`T5-panel.png` |
-| T6 | Quit 菜单项（System Events 菜单点击）脏工程 | **PASS**：面板出现（drop 10.45）；进程保持 | `shots/T6-before.png`、`T6-panel.png` |
+| T6 | Quit 菜单项（System Events 菜单点击）脏工程 | **PASS**：面板出现（中心 59.29→48.84，drop 10.45，center_changed 203,054 px，bbox (28,34)-(1680,927) 含标题栏激活变化）；进程保持；`T6-panel.png` 本轮新拍 rc=0（16:53:53） | `shots/T6-before.png`、`T6-panel.png` |
 
 结论：真窗口 7/7 PASS（最终二进制 sha256 `388a8de3…`）。说明：Dock 图标右键 Quit / 注销 / 关机没有逐字执行
 （注销/关机会关掉会话），验证的是与之相同的 `kAEQuitApplication` AppleEvent 路径的 `NSRunningApplication.terminate()`；
@@ -152,7 +157,9 @@ sender `NSApplication *` `@`）；真实窗口已确认 AppKit 调到了这个�
 
 见本目录 `GATES.md`：fmt / clippy workspace / clippy evidence / build evidence / api snapshot / dup-ledger（含 selftest）/
 smoke 全部 rc 0；`cargo test --workspace -j 3` 最终工作树复跑 **1493 passed / 0 failed / 10 ignored**（rc 0）；
-真窗口 `tools/run.sh` 在最终二进制（sha256 `388a8de3…`）上 **PASS=7 FAIL=0**（`logs/run.log`，16:44:59–16:45:58）。
+真窗口 `tools/run.sh` 在最终二进制（sha256 `388a8de3…`）上 **PASS=7 FAIL=0**（`logs/run.log`，16:52:58–16:53:54；
+13 张截图全部本轮 rc=0 新写，无 stale 文件）。本次 P1 修复只改 `tools/` 脚本与证据，未改产品代码；
+代码门禁结果仍是 `9fc659d` 的（fmt/clippy/test 未受影响）。
 
 ## 7. 未验证 / 剩余风险
 
@@ -185,6 +192,8 @@ docs/evidence/p2/appquit14/tools/run.sh           # 7 个场景，写 logs/run.l
 ```
 
 脚本不写死仓库路径：`run.sh` / `setup.sh` 从脚本位置推导 `REPO`（`docs/evidence/p2/appquit14/tools` 上溯 5 层），
+`build-tools.sh` 额外编译 `frontpid.swift`（frontmost 校验）；`run.sh` 开头清空 `shots/*.png`、每张图先删后拍并记录
+rc/size/mtime，任何截图失败都会让对应场景判 FAIL。
 用 `scripts/lib/target-dir.sh` 推导本 checkout 的 `CARGO_TARGET_DIR` 取 `debug/editroom-app`（可用 `APP=...` 覆盖），
 并把 `$REPO/.media/clip-{a,b}.mp4` 复制到 scratch `/Volumes/DataExt/tmp/appquit14/media/` 再做夹具；
 本 worktree 没有 `.media`，本次运行前临时建了 `.media -> /Volumes/DataExt/GitHub/editroom-rs/.media` 符号链接、跑完删除

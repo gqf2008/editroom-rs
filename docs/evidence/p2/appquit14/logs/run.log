@@ -1,68 +1,68 @@
 setup: fixture=/Volumes/DataExt/tmp/appquit14/fixture/appquit14.room settings=/Volumes/DataExt/tmp/appquit14/fixture/appquit14.settings.json
 === issue 26 external termination verification ===
-date=2026-12-22 16:44:59 +0800 session=unlocked (no CGSSessionScreenIsLocked key) app=/Volumes/DataExt/tmp/cargo-targets/appquit14-7afe03cd/debug/editroom-app
+date=2026-12-22 16:52:58 +0800 session=unlocked (no CGSSessionScreenIsLocked key) app=/Volumes/DataExt/tmp/cargo-targets/appquit14-7afe03cd/debug/editroom-app
 app_sha256=388a8de339d00a0349c324c7a6a657d8b974e485e745d4a32d1e3c9a9f8f90c8
 
 == T1 clean project external termination (no panel, immediate rc 0) ==
-launch tag=t1 pid=32359 win=85407 geom=134,94 1202x803
-frontmost=32359 (app=32359)
+launch tag=t1 pid=39898 win=85720 geom=134,94 1202x803
+frontmost=39898 (app=39898)
 log: 1 hook-installed line(s); editroom-app: macOS external termination hook installed (applicationShouldTerminate:)
-NSRunningApplication.terminate() pid=32359 name=editroom-app accepted=true
+NSRunningApplication.terminate() pid=39898 name=editroom-app accepted=true
 exited rc=0
 clean external termination --stats lines=1: editroom-app: stats: no player open
 VERDICT T1-clean-external-terminate: PASS
 
 == T2 dirty project external termination: panel (Later), Cancel by mouse click, then Discard by ⌘D ==
-launch tag=t2 pid=32427 win=85417 geom=134,94 1202x803
-frontmost=32427 (app=32427)
-frontmost=32427 (app=32427)
-shot T2-before.png rc=0 size=435784
-NSRunningApplication.terminate() pid=32427 name=editroom-app accepted=true
+launch tag=t2 pid=39969 win=85731 geom=135,95 1200x801
+frontmost=39969 (app=39969)
+frontmost=39969 (app=39969)
+shot T2-before rc=0 size=435784 mtime=2026-12-22 16:53:07
+NSRunningApplication.terminate() pid=39969 name=editroom-app accepted=true
 alive after external terminate (NSTerminateLater): yes
-frontmost=32427 (app=32427)
-shot T2-panel.png rc=0 size=428119
+frontmost=39969 (app=39969)
+shot T2-panel rc=0 size=428119 mtime=2026-12-22 16:53:09
 size=2400x1602 full_mean=52.30->50.99 center_mean=59.29->48.83 drop=10.46 changed_px=203056 center_changed=203056 diff_bbox=(720, 674, 1680, 927) verdict=PASS
-frontmost=32427 (app=32427)
-click cancel at global 766,523
+frontmost=39969 (app=39969)
+click cancel at global 766,524
 alive after Cancel click: yes
-frontmost=32427 (app=32427)
-shot T2-after-cancel.png rc=0 size=435784
+frontmost=39969 (app=39969)
+shot T2-after-cancel rc=0 size=435784 mtime=2026-12-22 16:53:13
 after-cancel sha vs before: 1 distinct(s)
-NSRunningApplication.terminate() pid=32427 name=editroom-app accepted=true
-frontmost=32427 (app=32427)
-shot T2-panel2.png rc=0 size=428119
+NSRunningApplication.terminate() pid=39969 name=editroom-app accepted=true
+frontmost=39969 (app=39969)
+shot T2-panel2 rc=0 size=428119 mtime=2026-12-22 16:53:15
 size=2400x1602 full_mean=52.30->50.99 center_mean=59.29->48.83 drop=10.46 changed_px=203056 center_changed=203056 diff_bbox=(720, 674, 1680, 927) verdict=PASS
 key code=2 cmd
 exited rc=0
-room sha before=261c5a7146a1913ce7dbb5e54ffabd65c59441b06bf3f486f51b7f6ad5f1dca8 after=261c5a7146a1913ce7dbb5e54ffabd65c59441b06bf3f486f51b7f6ad5f1dca8 unchanged=yes
+room sha before=c4da16322e3e7da4e409ec8bbdb35c7b26794bc2ee0e8bf239820000bd1e4ba8 after=c4da16322e3e7da4e409ec8bbdb35c7b26794bc2ee0e8bf239820000bd1e4ba8 unchanged=yes
 VERDICT T2-external-cancel-discard: PASS
 
 == T3 dirty project external termination: Save (Enter) writes the edit and exits rc 0 ==
-launch tag=t3 pid=32648 win=85429 geom=135,95 1200x801
-frontmost=32648 (app=32648)
-frontmost=32648 (app=32648)
-shot T3-before.png rc=0 size=435896
-NSRunningApplication.terminate() pid=32648 name=editroom-app accepted=true
-frontmost=32648 (app=32648)
-shot T3-panel.png rc=0 size=427888
+launch tag=t3 pid=40150 win=85762 geom=135,95 1200x801
+frontmost=40150 (app=40150)
+frontmost=40150 (app=40150)
+shot T3-before rc=0 size=435896 mtime=2026-12-22 16:53:19
+NSRunningApplication.terminate() pid=40150 name=editroom-app accepted=true
+frontmost=40150 (app=40150)
+shot T3-panel rc=0 size=427888 mtime=2026-12-22 16:53:21
 size=2400x1602 full_mean=52.30->50.99 center_mean=59.29->48.83 drop=10.46 changed_px=203055 center_changed=203055 diff_bbox=(720, 674, 1680, 927) verdict=PASS
 key code=36 
 exited rc=0
-room sha before=261c5a7146a1913ce7dbb5e54ffabd65c59441b06bf3f486f51b7f6ad5f1dca8 after=4b50ddf56976b5c4450d7512e1e1d87ce15f68c07d4633f6f445d3bca5f7b173 changed=yes counts assets=1 clips=2 -> assets=2 clips=4
+room sha before=c4da16322e3e7da4e409ec8bbdb35c7b26794bc2ee0e8bf239820000bd1e4ba8 after=86820d5bc850fdba58a3ab195661779e152771825f1a981e8245742db21a8c45 changed=yes counts assets=1 clips=2 -> assets=2 clips=4
 VERDICT T3-external-save: PASS
 
 == T4 in-app ⌘Q regression: dirty panel, Escape Cancel, then ⌘Q + ⌘D Discard exits rc 0 (no re-ask) ==
-launch tag=t4 pid=32766 win=85439 geom=135,95 1200x801
-frontmost=32766 (app=32766)
-frontmost=32766 (app=32766)
-shot T4-before.png rc=0 size=435775
+launch tag=t4 pid=40315 win=85773 geom=135,95 1200x801
+frontmost=40315 (app=40315)
+frontmost=40315 (app=40315)
+shot T4-before rc=0 size=435775 mtime=2026-12-22 16:53:26
 key code=12 cmd
-frontmost=32766 (app=32766)
-shot T4-panel.png rc=0 size=427794
+frontmost=40315 (app=40315)
+shot T4-panel rc=0 size=427794 mtime=2026-12-22 16:53:28
 size=2400x1602 full_mean=52.30->50.99 center_mean=59.29->48.83 drop=10.46 changed_px=203054 center_changed=203054 diff_bbox=(720, 674, 1680, 927) verdict=PASS
 key code=53 
-frontmost=32766 (app=32766)
-shot T4-after-cancel.png rc=0 size=435775
+frontmost=40315 (app=40315)
+shot T4-after-cancel rc=0 size=435775 mtime=2026-12-22 16:53:30
 key code=12 cmd
 key code=2 cmd
 exited rc=0
@@ -70,8 +70,8 @@ room sha unchanged=yes
 VERDICT T4-inapp-quit-discard: PASS
 
 == T4b in-app ⌘Q regression: Save (Enter) writes the edit and exits rc 0 ==
-launch tag=t4b pid=32928 win=85451 geom=135,95 1200x801
-frontmost=32928 (app=32928)
+launch tag=t4b pid=40467 win=85786 geom=134,94 1202x803
+frontmost=40467 (app=40467)
 key code=12 cmd
 key code=36 
 exited rc=0
@@ -79,29 +79,29 @@ room sha changed=yes counts assets=1 clips=2 -> assets=2 clips=4
 VERDICT T4b-inapp-quit-save: PASS
 
 == T5 red window button on a dirty project (AXPress close button) ==
-launch tag=t5 pid=32990 win=85459 geom=135,95 1200x801
-frontmost=32990 (app=32990)
-frontmost=32990 (app=32990)
-shot T5-before.png rc=0 size=435876
-frontmost=32990 (app=32990)
+launch tag=t5 pid=40577 win=85795 geom=134,94 1202x803
+frontmost=40577 (app=40577)
+frontmost=40577 (app=40577)
+shot T5-before rc=0 size=435876 mtime=2026-12-22 16:53:41
+frontmost=40577 (app=40577)
 AXPress close: button 1 of window editroom-rs of application process editroom-app
-alive after red button on dirty: yes window: 85459 onscreen=1
-frontmost=32990 (app=32990)
-shot T5-panel.png rc=0 size=428524
+alive after red button on dirty: yes window: 85795 onscreen=1
+frontmost=40577 (app=40577)
+shot T5-panel rc=0 size=428524 mtime=2026-12-22 16:53:45
 size=2400x1602 full_mean=52.30->50.99 center_mean=59.29->48.82 drop=10.47 changed_px=203055 center_changed=203055 diff_bbox=(720, 674, 1680, 927) verdict=PASS
 key code=53 
 VERDICT T5-red-button-dirty: PASS
 
 == T6 Quit menu item on a dirty project (System Events menu click) ==
-launch tag=t6 pid=33125 win=85471 geom=135,95 1200x801
-frontmost=33125 (app=33125)
-frontmost=33125 (app=33125)
-shot T6-before.png rc=0 size=435950
+launch tag=t6 pid=40796 win=85808 geom=134,94 1202x803
+frontmost=40796 (app=40796)
+frontmost=40796 (app=40796)
+shot T6-before rc=0 size=429896 mtime=2026-12-22 16:53:50
 menu Quit click: menu item Quit editroom-rs of menu editroom-app of menu bar item editroom-app of menu bar 1 of application process editroom-app
-frontmost=22022 (app=33125) -> NOT FRONTMOST
-shot T6-panel.png rc=1 size=428457
-size=2400x1602 full_mean=52.30->50.99 center_mean=59.29->48.84 drop=10.45 changed_px=203054 center_changed=203054 diff_bbox=(720, 674, 1680, 927) verdict=PASS
+frontmost=40796 (app=40796)
+shot T6-panel rc=0 size=428457 mtime=2026-12-22 16:53:53
+size=2400x1602 full_mean=52.27->50.99 center_mean=59.29->48.84 drop=10.45 changed_px=205363 center_changed=203054 diff_bbox=(28, 34, 1680, 927) verdict=PASS
 key code=53 
 VERDICT T6-quit-menu-dirty: PASS
 
-=== summary: PASS=7 FAIL=0 session_end=unlocked (no CGSSessionScreenIsLocked key) date_end=2026-12-22 16:45:58 +0800 ===
+=== summary: PASS=7 FAIL=0 session_end=unlocked (no CGSSessionScreenIsLocked key) date_end=2026-12-22 16:53:54 +0800 ===

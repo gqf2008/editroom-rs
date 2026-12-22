@@ -6,4 +6,5 @@ BIN=/Volumes/DataExt/tmp/appquit14/bin
 mkdir -p "$BIN"
 swiftc -O "$EV/tools/winctl.swift" -o "$BIN/winctl"
 swiftc -O "$EV/tools/terminate.swift" -o "$BIN/terminate"
+swiftc -O "$EV/tools/frontpid.swift" -o "$BIN/frontpid"
 ls -la "$BIN"

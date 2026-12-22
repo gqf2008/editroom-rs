@@ -375,7 +375,7 @@ PowerShell 草稿：`cargo build --release -p editroom-app --target x86_64-pc-wi
   标签切换（`switch_tab`）/关闭当前标签（`remove_tab_at`）丢掉待答的退出面板时立即 `reconcile_external_termination`
   回 NO（不只依赖下一帧 `render`）。`request_external_termination` 在第一个脏 Workspace 返回 Defer 即停
   （目前只开一个 Workspace 窗口）。安装失败/上游已实现只记 stderr 警告并退让，不影响启动。非 macOS 无操作。
-- **已验证（macOS 真窗口，2026-12-22 16:44–16:45 解锁会话，`docs/evidence/p2/appquit14/REPORT.md`）**：
+- **已验证（macOS 真窗口，2026-12-22 16:52–16:53 解锁会话，`docs/evidence/p2/appquit14/REPORT.md`）**：
   `NSRunningApplication.terminate()`（与 Dock Quit/注销/关机同一 `kAEQuitApplication` AppleEvent 路径）——
   干净工程（带 `--stats`）rc 0 直接退出无面板、`--stats` 只打 1 行；脏工程（`--open room --import clip --append`）进程保持、
   未保存面板出现（截图中心亮度 59.29→48.83、变化 203k px）；鼠标点 Cancel 留窗且截图与终止前逐字节相同；
