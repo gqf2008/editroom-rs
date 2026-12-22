@@ -143,8 +143,7 @@ fn caption_transcripts_detailed(
             let text = status
                 .reason
                 .clone()
-                .or_else(|| Some("provider unavailable".to_owned()))
-                .expect("just filled in");
+                .unwrap_or_else(|| "provider unavailable".to_owned());
             failure = Some(text);
             None
         };
