@@ -1145,6 +1145,7 @@ pub const DUCK_RELEASE_SECS: f64
 pub const FLOOR_DB: f64
 pub const LIMITER_AHEAD: usize
 pub const LOUDNESS_RATE: u32
+pub const MAX_CLIP_READ_OVERLAP_FRAMES: usize
 pub const MAX_PCM_READ_FRAMES: usize
 pub const SAMPLE_RATE: u32
 pub const SCRUB_FADE_IN_FRAMES: u32

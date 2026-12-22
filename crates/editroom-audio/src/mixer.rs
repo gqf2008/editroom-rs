@@ -524,6 +524,28 @@ pub trait ClipPcmSource {
 /// clip's speed).
 pub const MAX_PCM_READ_FRAMES: usize = 480_000;
 
+/// The most source frames a forward mixer read can overlap the previous
+/// read of the same clip, and so the tail a bounded decoder must retain
+/// when it evicts its window between chunks (issue 44).
+///
+/// `StreamMixer::ensure_raw` reads a clip's source frames
+/// `[lo, hi)` for each piece of timeline frames `[piece_first, piece_last)`
+/// with (clip-local, `start_frame` the clip's timeline start):
+///
+/// ```text
+/// lo = floor((piece_first - start_frame) * speed)
+/// hi = ceil((piece_last  - start_frame) * speed) + 1
+/// ```
+///
+/// Two adjacent pieces meet at the same boundary `b = (piece_last - start_frame) * speed`:
+/// the previous read ended at `ceil(b) + 1` and the next read starts at
+/// `floor(b)`, so the number of source frames read twice is
+/// `ceil(b) + 1 - floor(b)` — 1 frame when `b` is a whole frame (speed 1,
+/// or a speed whose chunk span lands on a frame boundary) and 2 otherwise.
+/// The `+ 1` is the linear-interpolation lookahead past the piece's last
+/// timeline frame; the extra frame is the fractional `ceil`/`floor` gap.
+pub const MAX_CLIP_READ_OVERLAP_FRAMES: usize = 2;
+
 /// Frames of a duck target's sound that must be rendered ahead of the
 /// master chunk being mixed: a stretch's end is only known once the merge
 /// gap (0.35 s) after it has been checked, plus one 0.05 s activity step to
