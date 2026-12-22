@@ -1,0 +1,12 @@
+ffmpeg version 8.1.4 Copyright (c) 2000-2026 the FFmpeg developers
+built with gcc 13 (Ubuntu 13.3.0-6ubuntu2~24.04.2)
+configuration: --prefix=/opt/ffmpeg-cli --disable-gpl --disable-nonfree --disable-version3 --disable-static --enable-shared --disable-doc --disable-htmlpages --disable-manpages --disable-podpages --disable-txtpages --enable-ffmpeg --enable-ffprobe --enable-libopenh264 --extra-ldflags='-Wl,-rpath,/opt/ffmpeg-cli/lib'
+libavutil      60. 26.104 / 60. 26.104
+libavcodec     62. 28.104 / 62. 28.104
+libavformat    62. 12.104 / 62. 12.104
+libavdevice    62.  3.104 / 62.  3.104
+libavfilter    11. 14.104 / 11. 14.104
+libswscale      9.  5.104 /  9.  5.104
+libswresample   6.  3.104 /  6.  3.104
+
+Exiting with exit code 0

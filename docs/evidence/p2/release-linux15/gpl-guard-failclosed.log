@@ -1,0 +1,79 @@
+package-linux: building editroom-app release (jobs=3, target=/Volumes/DataExt/tmp/editroom-release-linux15/vm/target)
+warning: enum `TerminationReply` is never used
+  --> crates/editroom-platform/src/termination.rs:63:6
+   |
+63 | enum TerminationReply {
+   |      ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: enum `TerminationStart` is never used
+  --> crates/editroom-platform/src/termination.rs:71:6
+   |
+71 | enum TerminationStart {
+   |      ^^^^^^^^^^^^^^^^
+
+warning: fields `pending` and `asking` are never read
+  --> crates/editroom-platform/src/termination.rs:89:5
+   |
+87 | struct TerminationState {
+   |        ---------------- fields in this struct
+88 |     self_quit: bool,
+89 |     pending: bool,
+   |     ^^^^^^^
+90 |     asking: bool,
+   |     ^^^^^^
+   |
+   = note: `TerminationState` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: methods `begin`, `decided`, and `reply` are never used
+   --> crates/editroom-platform/src/termination.rs:100:8
+    |
+ 93 | impl TerminationState {
+    | --------------------- methods in this implementation
+...
+100 |     fn begin(&mut self, has_handler: bool) -> TerminationStart {
+    |        ^^^^^
+...
+115 |     fn decided(&mut self, decision: TerminationDecision) -> TerminationReply {
+    |        ^^^^^^^
+...
+130 |     fn reply(&mut self) -> bool {
+    |        ^^^^^
+
+warning: function `run_handler` is never used
+   --> crates/editroom-platform/src/termination.rs:143:4
+    |
+143 | fn run_handler(handler: &dyn Fn() -> TerminationDecision) -> TerminationDecision {
+    |    ^^^^^^^^^^^
+
+warning: fields `handler` and `installed` are never read
+   --> crates/editroom-platform/src/termination.rs:157:5
+    |
+155 | struct HookState {
+    |        --------- fields in this struct
+156 |     state: TerminationState,
+157 |     handler: Option<Rc<dyn Fn() -> TerminationDecision>>,
+    |     ^^^^^^^
+158 |     installed: bool,
+    |     ^^^^^^^^^
+
+warning: `editroom-platform` (lib) generated 6 warnings
+warning: methods `begin_external_termination_core` and `begin_external_termination` are never used
+    --> crates/editroom-app/src/content.rs:3646:19
+     |
+ 480 | impl Workspace {
+     | -------------- methods in this implementation
+...
+3646 |     pub(crate) fn begin_external_termination_core(&mut self) -> bool {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+3667 |     pub(crate) fn begin_external_termination(&mut self, cx: &mut Context<Self>) -> bool {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `editroom-app` (bin "editroom-app") generated 1 warning
+    Finished `release` profile [optimized + debuginfo] target(s) in 2.72s
+package-linux: stripped editroom-app copy: bytes 314366120 -> 54743160; sha256 0b7aeeb766350bde69cc0c466406bd7a27500429ae076b0d93bf3afaf3a5dbac -> 9a8dccb4be0f98a3d3e2387c1f351848081b73118edd619dab3453662886119e
+package-linux: FAILED: /usr/bin/ffmpeg is a GPL/nonfree FFmpeg build: --prefix=/usr --extra-version=3ubuntu5 --toolchain=hardened --libdir=/usr/lib/aarch64-linux-gnu --incdir=/usr/include/aarch64-linux-gnu --arch=arm64 --enable-gpl --disable-stripping --disable-omx --enable-gnutls --enable-libaom --enable-libass --enable-libbs2b --enable-libcaca --enable-libcdio --enable-libcodec2 --enable-libdav1d --enable-libflite --enable-libfontconfig --enable-libfreetype --enable-libfribidi --enable-libglslang --enable-libgme --enable-libgsm --enable-libharfbuzz --enable-libmp3lame --enable-libmysofa --enable-libopenjpeg --enable-libopenmpt --enable-libopus --enable-librubberband --enable-libshine --enable-libsnappy --enable-libsoxr --enable-libspeex --enable-libtheora --enable-libtwolame --enable-libvidstab --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx265 --enable-libxml2 --enable-libxvid --enable-libzimg --enable-openal --enable-opencl --enable-opengl --disable-sndio --enable-libdc1394 --enable-libdrm --enable-libiec61883 --enable-chromaprint --enable-frei0r --enable-ladspa --enable-libbluray --enable-libjack --enable-libpulse --enable-librabbitmq --enable-librist --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libx264 --enable-libzmq --enable-libzvbi --enable-lv2 --enable-sdl2 --enable-libplacebo --enable-librav1e --enable-pocketsphinx --enable-librsvg --enable-libjxl --enable-shared

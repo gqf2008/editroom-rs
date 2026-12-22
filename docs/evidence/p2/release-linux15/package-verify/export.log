@@ -1,3 +1,4 @@
 editroom-app: export   0%
+editroom-app: export  96%
 editroom-app: export 100%
-editroom-app: exported /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/verify/out.mp4 (StreamCopy strategy, 0.03s)
+editroom-app: exported /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/verify/out.mp4 (StreamCopy strategy, 0.04s)

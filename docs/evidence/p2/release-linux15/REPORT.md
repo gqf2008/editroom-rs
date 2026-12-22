@@ -1,6 +1,6 @@
 # Linux 自包含打包与图标重跑（release-linux15，未发布）
 
-> 分支 `team/release-linux15`，基点 main `157ba6c`。本目录只保存文本日志与小尺寸截图；AppDir、tar.gz、构建目录和 VM 都在外盘，**没有发布、推送或打 tag**。
+> 分支 `team/release-linux15`，基点 main `157ba6c`；已合入 main `d440a65`（合并提交 `68c4479`），随后按独立评审 ACCEPT WITH CHANGES 完成复核修订（代码 `cefb9e3`，§10）。本目录只保存文本日志、小尺寸截图与许可原文；AppDir、tar.gz、构建目录和 VM 都在外盘，**没有发布、推送或打 tag**。
 
 ## 1. 范围与写前检索
 
@@ -16,6 +16,7 @@
 - 打包后检查三个入口无 `not found`，且每个非白名单库都解析到 AppDir `usr/lib`；检查 `.desktop` 的 `Icon=editroom-app` 与两处 PNG 逐字节等于源 AppIcon；无头导出额外要求 stdout 为 0 B。
 - 产物仍由既有 AppRun 设置 `LD_LIBRARY_PATH=$here/usr/lib`，没有为 AppImage 改其它行为。
 - 图标诊断过程中曾误把 `xprop` 的默认摘要/250,000 字节读取上限当成 256 px 属性超限，做了 128 px 临时改动 `4f577a0`；改用原始 CARDINAL 数组、`-len 1000000` 核实 256 px 的 65,538 项全部正确后，`4bca0b8` 恢复 256 px。该试改已撤销，最终保留 256 px 窗口图标。
+- `68c4479`：合入 main `d440a65`（root MIT `LICENSE`、Windows 自包含打包与验证清单）；随后 `cefb9e3` 落地评审 P1/P2/P3：许可/source offer、GPL 守卫、strip、patchelf RUNPATH、manifest/白名单、CLI copy fail-closed、容器脚本记录 `/opt/ffmpeg-cli` 构建。
 
 
 ## 3. 环境与 FFmpeg 构建
@@ -29,20 +30,34 @@
 - `/opt/ffmpeg-cli`：同一已校验源码，上述 LGPL 开关加 `--enable-libopenh264`，构建/产物检查见 §4。OpenH264 包版本与依赖原件在日志中记录。
 - 供应链残余：Ubuntu 官方 ECR 标签镜像实际 digest 已入库；Rust 组件逐个按 static.rust-lang.org 官方 `.sha256` 校验（clippy 文件经 rsproxy 镜像取，因为官方站速慢），未运行未校验的安装脚本；apt 包按 Ubuntu 24.04 仓库当时版本解析，未另建完整 apt 快照。
 
-## 4. 打包与运行验证
+## 4. 打包与运行验证（复核修订后最终产物）
 
-- 产物：`Editroom-0.1.0-linux-aarch64.tar.gz` **79,866,622 B**，sha256
-  `93b30b2dbb61b6928fab72e9899ddd47f6b78600382d8d2ce6d04e8b8daa64d1`；AppDir 329M（`editroom-app`
-  314,366,120 B、`ffmpeg` 461,032 B、`ffprobe` 264,400 B、`usr/lib` 23 个普通库）。证据 `package-inspect.log`；
-  manifest 的 forbidden rows = 0，OpenH264 行来源 `/lib/aarch64-linux-gnu/libopenh264.so.7`。
-- 打包脚本最终 `package-linux.log` rc 0：三个入口 `ldd` 无缺失、所有非基础库在 AppDir；AppRun 无头导出 exit 0
-  （h264 320×180、2.0 s、65,197 B、stdout 0 B）；Xvfb 窗口非空白（根抓图 YMAX=227）。
-- **干净无 FFmpeg Ubuntu**（`clean-container/`，六个步骤 rc 全 0）：`--network none` 下确认系统
-  `no-system-ffmpeg`、`no-system-ffprobe`、`no-system-openh264`；三入口 `packaged-ldd.stdout` 无 `not found`，
-  ffmpeg 的 OpenH264 解析到 `/opt/editroom/usr/lib/libopenh264.so.7`；`AppRun --new --import --append --export`
-  exit 0、65,197 B、stdout 0 B；包内 `ffprobe` 报 h264 320×180 2.0 s；包内 `ffmpeg -buildconf` 只有
-  `--disable-gpl --disable-nonfree --disable-version3 ... --enable-libopenh264`；`-c:v libopenh264` 编码 exit 0、
-  129,047 B。另 `ldd-bundled-aarch64.txt` 与 `package-verify/` 保留脚本内校验原始输出。
+- 最终产物：`Editroom-0.1.0-linux-aarch64.tar.gz` **34,272,979 B**，sha256
+  `f40bfa4e1aa5b8214bf1800fe0ef9350e7998a335e7b09b8cc68757b51ba3084`；AppDir 88M；`usr/lib` 23 个普通库
+  （manifest 与目录集合完全一致，forbidden rows = 0；`libopenh264.so.7` 来自 `/lib/aarch64-linux-gnu/`）。
+- 暂存副本 `strip --strip-debug`：`editroom-app` 314,366,120 B → **54,743,160 B**，sha256
+  `0b7aeeb7…dbac` → `9a8dccb4…119e`；target/release 原二进制保留 debuginfo。`ffmpeg` 461,032 B、`ffprobe`
+  264,400 B。证据 `package-linux.log`、`package-inspect.log`、`tar-entries.txt`。
+- 许可合规负载在 tar 前生成并 fail-closed 校验：`usr/share/licenses/editroom/` 8 个文件（tar 有 9 条含目录）：
+  `Editroom-LICENSE`（1081 B）、`AppIcon-LICENSE.txt`（1076 B）、`FFmpeg-LICENSE`（4346 B）、
+  `FFmpeg-COPYING.LGPLv2.1`（26517 B）、`FFmpeg-SOURCE-OFFER.txt`（1823 B，8.1.4、源码 SHA-256、真实 CLI
+  version/configuration）、`OpenH264-COPYING`（4642 B，Ubuntu copyright 含 BSD-2-Clause 全文）、
+  `OpenH264-SOURCE-OFFER.txt`（693 B，openh264 2.4.1+dfsg-1 Ubuntu 源包与上游地址）、`THIRD-PARTY-NOTICES.txt`
+  （1607 B，23 库许可名清单；未知库名判失败）。原文、字节与哈希见 `licenses/`、`license-files.log`、
+  `tar-license-entries.txt`。
+- RUNPATH（`runpaths.log`）：`usr/bin/ffmpeg` 与 `ffprobe` 为 `$ORIGIN/../lib`；`usr/lib` 全部 23 个库为
+  `$ORIGIN`（含 `libxcb → libXau/libXdmcp` 传递依赖）。打包脚本和容器内 `env -u LD_LIBRARY_PATH ldd usr/bin/ffmpeg|
+  ffprobe` 都自包含；干净容器直接运行两 CLI `-version` 均 exit 0，输出 `ffmpeg/ffprobe version 8.1.4`。
+- 三个入口 `ldd` 无缺失；AppRun 无头导出 exit 0（h264 320×180、2.0 s、65,197 B、stdout 0 B）。打包窗口
+  Xvfb 非空白（根抓图 YMAX=227）。
+- **干净无 FFmpeg Ubuntu**（`clean-container/`，11 步 rc 全 0）：`--network none` 确认系统
+  `no-system-ffmpeg`/`no-system-ffprobe`/`no-system-openh264`；直接 CLI ldd/version/`-c:v libopenh264`
+  （129,047 B）均无需 `LD_LIBRARY_PATH`。AppRun 导出与包内 ffprobe 成功；**强制重编码** `--select 0 --split 1`
+  stderr 明确 `Reencode { video_encoder: "libopenh264" }`，输出 h264 1920×1080、2.0 s、**2,887,801 B**
+  （`out-reencode.mp4`，脚本连 App 进程一起在干净容器内运行）；包内 `-buildconf` 仅 LGPL/OpenH264。
+- 负向 GPL 守卫（`gpl-guard-failclosed.log`）：`FFMPEG_CLI_PREFIX=/usr` 的 Ubuntu GPL `ffmpeg` 使 package-linux.sh
+  **exit 1**（配置含 `--enable-gpl`），未产出/覆盖成功包；守卫同时拒绝 postproc/fdk-aac/xavs/vidstab 等 soname，
+  并检查 app-linked FFmpeg 前缀配置与 libavcodec 内嵌标记。`ffmpeg-source-sha256.txt` 保留 expected/actual/match=true。
 
 ## 5. 图标与窗口
 
@@ -51,7 +66,7 @@
   `icon_256x256@1x.png` 逐字节相同（`package-inspect.log`、`source-icon.txt`）。
 - X11（Xvfb）：最终窗口 1480×940，抓图 `YMAX=227 YAVG=59.3034`（`linux-x11-window.jpg`、`x11/`）；`_NET_WM_ICON`
   用 `xprop -len 1000000 -f _NET_WM_ICON 32c` 读原始 CARDINAL：**65,538 项 = 2 个尺寸 + 256×256 像素**，
-  `pixel_argb_exact_match=True`（`x11/icon-check.txt`、`x11/xprop-net-wm-icon-raw.txt`）。窗口图标大小仍 256 px，
+  `pixel_argb_exact_match=True`（`x11/icon-check.txt`、`x11/xprop-net-wm-icon-raw.txt`；最终 strip 包复跑一致）。窗口图标大小仍 256 px，
   没有产品代码改动净差异；`4f577a0` 的 128 px 试改已由 `4bca0b8` 恢复。
 - **验证工具陷阱（保留作反面记录）**：默认 `xprop _NET_WM_ICON` 对图标只打印摘要，256 px 初始脚本误读为空；
   默认长度又把原始数组截在 62,500 项（`diagnostic-xprop-*`、`diagnostic-xprop-default-limit-62500.txt`）。去掉摘要、
@@ -74,9 +89,28 @@ Linux：本轮**未重跑全量 workspace 门禁**（独立 VM 无法访问 Dock
 - AppImage 若产出，其运行仍需要 FUSE；若未产出，原因见 §7。
 - release 二进制仍带完整 debuginfo；包体积在 §4 记录。
 - `ldd` 闭包不覆盖运行期 `dlopen` 的 GPU/桌面驱动；本轮自包含目标是应用与 FFmpeg/OpenH264 共享库，不是脱离 Linux 图形/音频系统。
-- OpenH264 已随包，但其许可证/专利通知与完整再分发合规文本仍需发布前补齐；本轮不是发布验收。
+- Linux 包已在 `usr/share/licenses/editroom/` 附带 Editroom/AppIcon/FFmpeg/OpenH264 许可与源码获取信息，以及
+  23 个随包库的许可名清单；其余系统库的上游 copyright 全文完整性、OpenH264 专利条款与最终法律复核仍需发布前确认。
+- Linux 运行基线为 Ubuntu 24.04 glibc 2.39；x86_64 打包与老于 glibc 2.39 的发行版未验证。Linux release 的 7 条
+  `dead_code` 警告记入 `docs/issues/README.md` issue 45。
 
 ## 9. 清理与复现
 
-- 本任务独立实例 `COLIMA_HOME=/Volumes/DataExt/tmp/colima-editroom-release15` 已 `colima stop`（rc 0，日志 `colima-stop.log`；随后 `colima status` rc 1「not running」），VM 数据保留在外盘；没有操作其它 colima 实例。所有构建/容器/目标目录都在外盘：colima 5.4G、LINUX_DIR 11G、宿主 target 7.9G，结束时 `/Volumes/DataExt` 818Gi 可用。
+- 本任务独立实例 `COLIMA_HOME=/Volumes/DataExt/tmp/colima-editroom-release15` 已在初轮与复核修订后各 `colima stop` 一次（最终 rc 0，日志 `colima-stop.log`；随后 `colima status` rc 1「not running」），VM 数据保留在外盘；没有操作其它 colima 实例。所有构建/容器/目标目录都在外盘：colima 5.3G、LINUX_DIR 11G、宿主 target 7.9G，结束时 `/Volumes/DataExt` 818Gi 可用。
 - 复现要点：`FFMPEG_CLI_PREFIX=/opt/ffmpeg-cli PKG_CONFIG_PATH=/opt/ffmpeg/lib/pkgconfig CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=<外盘>/vm/target CARGO_JOBS=3 scripts/package-linux.sh`（Rust 1.100.0、Ubuntu 24.04 arm64）；干净容器/窗口/图标脚本与原始输出在工作时的 `/Volumes/DataExt/tmp/editroom-release-linux15/` 外部目录，入库副本为 `clean-container/`、`x11/` 与本报告；未把 AppDir、tar.gz 或任何构建产物入库。
+
+## 10. 独立评审复核修订（ACCEPT WITH CHANGES）
+
+代码 `cefb9e3`（合并 main `d440a65` 为 `68c4479`），脚本 `scripts/package-linux.sh`、
+`scripts/linux-colima.sh`；`docs/PLATFORM.md`、本报告与 issue 45 同步。
+
+| 项 | 处置与验证 |
+| --- | --- |
+| P1-1 许可/来源文本 | AppDir `usr/share/licenses/editroom/` 8 文件、tar 前 fail-closed 校验；`licenses/` 保存原文与哈希；FFmpeg/OpenH264 source offer、Editroom/AppIcon license、23 库 THIRD-PARTY notices 已检查。 |
+| P2-1 GPL 守卫 | GPL/nonfree CLI 配置、app-linked 前缀配置、libavcodec 内嵌标记与扩展 soname 均拒绝；Ubuntu GPL `/usr/bin/ffmpeg` 负向测试 exit 1。 |
+| P2-2 白名单/基线 | `libmvec.so.*` 加入；PLATFORM 记录 Ubuntu 24.04 glibc 2.39、libstdc++/libgcc_s 留系统、x86_64/老 glibc 未验证。 |
+| P2-3 strip | 仅暂存副本 `strip --strip-debug`；314,366,120 → 54,743,160 B，log 记录前后字节与 sha；tar 34,272,979 B；所有 verify 在 strip 后运行。 |
+| P2-4 CLI RUNPATH | `patchelf` 改 CLI `$ORIGIN/../lib` 与全部 23 库 `$ORIGIN`；第一次只改 FFmpeg 库时发现 `libxcb → libXau/libXdmcp` 直跑失败，改为全部库后干净容器直接 CLI ldd/version/编码全部通过。 |
+| P2-5 强制重编码 | 干净容器 `--select 0 --split 1` 强制走 Reencode，stderr 明确 `libopenh264`，输出 1920×1080 2,887,801 B，避免只用 StreamCopy 证明。 |
+| P2-6 构建记录 | `linux-colima.sh` 新增 3a 可复现 `/opt/ffmpeg-cli` configure/install/license 文本步骤；`ffmpeg-source-sha256.txt` expected=actual。 |
+| P3 | CLI `cp ... || exit 1`；FFmpeg 库名匹配收紧；manifest 与 `usr/lib` 实际集合断言；Linux 7 条 `dead_code` 警告登记 issue 45；Linux 镜像/组件校验与网络绕过见 §3。 |

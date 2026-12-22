@@ -1,10 +1,10 @@
 appdir=/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir
-329M	/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir
-/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz bytes=79866622
-/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/usr/bin/editroom-app bytes=314366120
+88M	/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir
+/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz bytes=34272979
+/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/usr/bin/editroom-app bytes=54743160
 /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/usr/bin/ffmpeg bytes=461032
 /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/usr/bin/ffprobe bytes=264400
-93b30b2dbb61b6928fab72e9899ddd47f6b78600382d8d2ce6d04e8b8daa64d1  /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz
+f40bfa4e1aa5b8214bf1800fe0ef9350e7998a335e7b09b8cc68757b51ba3084  /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz
 bundled_regular_libraries=23
 forbidden_codec_manifest_rows=0
 == OpenH264 manifest ==
@@ -28,9 +28,9 @@ exec "$here/usr/bin/editroom-app" "$@"
 7dbd4a56044970fb159b13f99065d4ab68df98374a0a33c34838a78eec55165f  /Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-app/assets/app-icon/AppIcon.appiconset/icon_256x256@1x.png
 7dbd4a56044970fb159b13f99065d4ab68df98374a0a33c34838a78eec55165f  /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/editroom-app.png
 7dbd4a56044970fb159b13f99065d4ab68df98374a0a33c34838a78eec55165f  /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/usr/share/icons/hicolor/256x256/apps/editroom-app.png
-/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-app/assets/app-icon/AppIcon.appiconset/icon_256x256@1x.png PNG 256x256 256x256+0+0 8-bit sRGB 70369B 0.000u 0:00.001
+/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-app/assets/app-icon/AppIcon.appiconset/icon_256x256@1x.png PNG 256x256 256x256+0+0 8-bit sRGB 70369B 0.000u 0:00.000
 /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/editroom-app.png PNG 256x256 256x256+0+0 8-bit sRGB 70369B 0.000u 0:00.000
-/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/usr/share/icons/hicolor/256x256/apps/editroom-app.png PNG 256x256 256x256+0+0 8-bit sRGB 70369B 0.000u 0:00.003
+/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/usr/share/icons/hicolor/256x256/apps/editroom-app.png PNG 256x256 256x256+0+0 8-bit sRGB 70369B 0.000u 0:00.000
 == packaged ffmpeg buildconf ==
 
   configuration:

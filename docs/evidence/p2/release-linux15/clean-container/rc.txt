@@ -1,6 +1,11 @@
 system-absence	0
 packaged-ldd	0
+direct-ldd	0
+direct-ffmpeg-version	0
+direct-ffprobe-version	0
 app-export	0
+app-reencode	0
 export-probe	0
+reencode-probe	0
 buildconf	0
 openh264-encode	0
