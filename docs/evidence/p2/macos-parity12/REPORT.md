@@ -9,7 +9,7 @@
 - 最终结果：**Wave 6 17/17 项 PASS**（`logs/w6-verify.log`，18 条断言，全部 attempt 1）；
   **issue 41 全部 11 条断言 PASS**（`logs/folder-verify.log`）。未发现产品缺陷。
 - 证据：本目录 `tools/`、`logs/`（`w6-verify.log`、`folder-verify.log`、`lock.log`、
-  `shots.sha256`、`shots-partial-1022.sha256`、`w6-partial-1022.log`）、`shots/`（最终轮 39 张
+  `shots.sha256`、`shots-partial-1022.sha256`、`w6-partial-1022.log`）、`shots/`（最终轮 40 张
   2400×1602 真窗口 `screencapture -l` PNG，单张 < 1 MB；`shots/w6-partial-1022/` 是首轮锁屏前快照）
 - 夹具（`/Volumes/DataExt/tmp/macos-parity12/`，不入库）：`fixture/clip1.mp4`（320×180 30 fps 4 s）、
   `clip2.mp4`（2 s）、`tone.wav`（48 kHz 立体声 3 s）、`pristine.room`（clip1 fadeIn=1.0 +
@@ -134,7 +134,7 @@ marker Cue@1.0s）、`folder-base.room`（`--import $T/fixture/B-roll --script` 
 
 ## 6. 截图 / 日志清单
 
-- 最终轮 `shots/`（39 张，2400×1602，均 < 1 MB；sha256 见 `logs/shots.sha256`）：
+- 最终轮 `shots/`（40 张，2400×1602，均 < 1 MB；sha256 见 `logs/shots.sha256`）：
   - Wave 6：`w6-00-initial`、`w6-01-track-keys`、`w6-02-gain-pill`、`w6-03-inspector-grade`、
     `w6-04-fade-drag`、`w6-05-gain-line`、`w6-06-before`、`w6-06-marker-panel`、`w6-07-marker-drag`、
     `w6-08-before-vsplit`、`w6-09-after-vsplit`、`w6-10-before-hsplit`、`w6-11-after-hsplit`、
