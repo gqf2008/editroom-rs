@@ -320,8 +320,9 @@ RUNPATH 改为 `$ORIGIN/../lib`、所有随包 `usr/lib/*.so*` 改为 `$ORIGIN`�
 CLI configure 行）、`OpenH264-COPYING`、`OpenH264-SOURCE-OFFER.txt`、`THIRD-PARTY-NOTICES.txt`（由 manifest 为 23 个
 库生成许可名清单，未知库名判失败）→ `tar -czf` 成 `Editroom-<ver>-linux-<arch>.tar.gz` → 若 `appimagetool` 在
 PATH 或 `APPIMAGETOOL` 指定则 `ARCH=<arch> appimagetool <AppDir> <AppImage>`；没有则打印获取与运行命令（不自动下载）。
-运行基线是构建机 Ubuntu 24.04 的 **glibc 2.39**；glibc/loader、`libstdc++`、`libgcc_s`、`libmvec` 等基础系统库
-不随包。aarch64 Ubuntu 24.04 已验证；x86_64 打包与更老 glibc 发行版需要另行验证。
+运行基线是构建机 Ubuntu 24.04 的 **glibc 2.39**；随包 ELF 引用的最高版本符号为 `GLIBC_2.39`、`GLIBCXX_3.4`、
+`CXXABI_1.3.9`、`GCC_4.2.0`。glibc/loader、`libstdc++`、`libgcc_s`、`libmvec` 等基础系统库不随包，目标系统须提供
+不低于这些版本的运行库。aarch64 Ubuntu 24.04 已验证；x86_64 打包与更老 glibc/GLIBCXX 发行版需要另行验证。
 
 **状态（2026-12-22 `team/release-linux15` 复核修订后，证据 `docs/evidence/p2/release-linux15/`）**：独立 colima + Ubuntu 24.04
 arm64 容器内打包 rc 0：`Editroom-0.1.0-linux-aarch64.tar.gz` **34,272,979 字节**，sha256

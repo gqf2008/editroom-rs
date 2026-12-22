@@ -1,6 +1,6 @@
-    Finished `dev` profile [optimized + debuginfo] target(s) in 0.40s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.25s
 editroom-app: macOS external termination hook installed (applicationShouldTerminate:)
-[swscaler @ 0x75c99e8000] No accelerated colorspace conversion found from yuv420p to bgra.
-[swscaler @ 0x75c4be8000] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0x7813160000] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0x78110d8000] No accelerated colorspace conversion found from yuv420p to bgra.
 editroom-app: captured 2940x1846 px, 202094 colours -> /Volumes/DataExt/tmp/cargo-targets/release-linux15-7f258d11/evidence/editroom-app-window.png
 SMOKE OK: window rendered a non-blank frame

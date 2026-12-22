@@ -74,7 +74,7 @@
 
 ## 6. 门禁
 
-macOS（Rust 1.100.0，外盘 target，`CARGO_JOBS=3 scripts/gates.sh`）最终 HEAD `4bca0b8`（文档/证据未提交 2 项）：**10/10 exit 0**，78 个测试套件 **1493 passed / 0 failed**；build 6s、test 155s、clippy 2s、fmt 2s、build-evidence 4s、clippy-evidence 3s、api/dup 0–1s、smoke 8s。smoke 具体帧为 2940×1846、202094 colours。临时 `.media` 符号链接已由 trap 删除。原始结果在 `gates/summary.txt` 与逐项日志。
+macOS（Rust 1.100.0，外盘 target，`CARGO_JOBS=3 scripts/gates.sh`）最终干净树 **HEAD `f61dd75`（uncommitted files: 0）**：**10/10 exit 0**，78 个测试套件 **1493 passed / 0 failed**；build 1s、test 98s、clippy 1s、fmt 1s、build-evidence 0s、clippy-evidence 1s、api/dup 0–1s、smoke 6s（`GATES GREEN`）。临时 `.media` 符号链接已由 trap 删除。原始结果在 `gates/summary.txt` 与逐项日志。
 
 Linux：本轮**未重跑全量 workspace 门禁**（独立 VM 无法访问 Docker Hub/static.rust-lang.org 等，Rust/FFmpeg/cargo 缓存已在宿主校验后显式挂入；只做了 release 构建与最终打包/运行验证）。因此不把历史 Wave 4 的 1034 passed 当成本轮结果。Linux release 编译出现的 7 条 `dead_code` 警告（`editroom-platform::termination` 6 + `editroom-app` 1）只记风险，不属本路文件；如随后在该环境跑 `clippy -D warnings` 可能被这些 Linux cfg 下的警告判红。
 
@@ -91,7 +91,8 @@ Linux：本轮**未重跑全量 workspace 门禁**（独立 VM 无法访问 Dock
 - `ldd` 闭包不覆盖运行期 `dlopen` 的 GPU/桌面驱动；本轮自包含目标是应用与 FFmpeg/OpenH264 共享库，不是脱离 Linux 图形/音频系统。
 - Linux 包已在 `usr/share/licenses/editroom/` 附带 Editroom/AppIcon/FFmpeg/OpenH264 许可与源码获取信息，以及
   23 个随包库的许可名清单；其余系统库的上游 copyright 全文完整性、OpenH264 专利条款与最终法律复核仍需发布前确认。
-- Linux 运行基线为 Ubuntu 24.04 glibc 2.39；x86_64 打包与老于 glibc 2.39 的发行版未验证。Linux release 的 7 条
+- Linux 运行基线为 Ubuntu 24.04 glibc 2.39（随包 ELF 最高引用 `GLIBC_2.39`、`GLIBCXX_3.4`、`CXXABI_1.3.9`、
+  `GCC_4.2.0`）；x86_64 打包与老于该基线 的发行版未验证。Linux release 的 7 条
   `dead_code` 警告记入 `docs/issues/README.md` issue 45。
 
 ## 9. 清理与复现
