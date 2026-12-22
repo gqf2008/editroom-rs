@@ -1,0 +1,10 @@
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui13/crates/editroom-app)
+    Finished `test` profile [optimized + debuginfo] target(s) in 11.89s
+     Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba/debug/build/editroom-app/3e4ff4b9f1910bc5/out/editroom_app-3e4ff4b9f1910bc5)
+
+running 1 test
+test content::tests::caption_text_focused_click_fallback_ignores_drags_and_keeps_multiclicks ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 328 filtered out; finished in 0.01s
+
+test_EXIT=0

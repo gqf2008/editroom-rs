@@ -718,6 +718,12 @@ pub struct UiState {
     /// once a frame has painted; before that the modeled `tab_strip_bounds`
     /// allowance stands in.
     pub tab_strip_width: Arc<Mutex<Option<f32>>>,
+    /// Cached "N more tabs" button widths, keyed by `(language, hidden
+    /// count)`: the localized label width is shaped with the window's text
+    /// system once per key and reused across frames (issue 44). The font
+    /// family is the fixed `theme::SANS` and the CJK fallbacks follow the
+    /// language, so the key covers everything the width depends on.
+    pub tab_more_widths: Arc<Mutex<HashMap<(crate::i18n::Lang, usize), f32>>>,
     /// The last text copied/cut from the caption text field. The real app
     /// reads and writes the OS clipboard through `App`; the script driver
     /// and unit tests have no `App`, so they keep their clipboard here.
@@ -825,6 +831,7 @@ impl UiState {
             caption_transform_open: false,
             caption_field_bounds: Arc::new(Mutex::new(HashMap::new())),
             tab_strip_width: Arc::new(Mutex::new(None)),
+            tab_more_widths: Arc::new(Mutex::new(HashMap::new())),
             text_clipboard: None,
         }
     }

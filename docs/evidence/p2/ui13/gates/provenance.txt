@@ -1,0 +1,37 @@
+issue 44 / 43 UI 低优先项 (team/ui13) evidence provenance — post re-review state
+date: 2026-12-22 14:16:27 +0800 (gates), 14:18:31 +0800 (E2E)
+worktree: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui13
+branch: team/ui13
+base HEAD: e9870b10d66837b97d1052ee2c7651f4cbd3394e
+merged main: f0142cc (core13 issue 44 backend residuals) via merge commit c772e6c
+code HEAD when gates/E2E ran: 37d1976ccec1fb44dc513b94e485a1bb0b25fa90 (fix: keep dragged selection when a focused double/triple-click ends in a drag)
+previous review-fix code HEAD: 9d6aeef (P1 + P2-1/P2-2/P2-3)
+toolchain: rustc 1.100.0 (0ef1bc386 2026-11-09) / cargo 1.100.0
+machine: Darwin 27.2.0 arm64 Apple M4
+CARGO_TARGET_DIR: /Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba
+gates header: HEAD 37d1976 · uncommitted files: 2 (all inside docs/evidence/p2/ui13; tracked changes outside evidence: 0)
+E2E header: git HEAD 37d1976... · tracked changes outside docs/evidence/p2/ui13: 0 · lock state: unlocked
+
+earlier rounds (superseded; their gate logs were overwritten by this run):
+  - pre-review HEAD e9870b1 + working-tree changes: gates 10/10 (1465 passed / 10 ignored), E2E 13 shots
+  - review-fix HEAD 9d6aeef: gates 10/10 (1475 passed / 10 ignored), E2E 13 shots
+
+logs (latest, CARGO_JOBS=3, code HEAD 37d1976):
+  gates/summary.txt   LOG_DIR=docs/evidence/p2/ui13/gates CARGO_JOBS=3 scripts/gates.sh -> GATES GREEN (exit 0)
+  gates/build.log            cargo build --workspace -j 3                                        exit=0
+  gates/test.log             cargo test --workspace -j 3                                         exit=0  (78 suites: 1476 passed / 0 failed / 10 ignored)
+  gates/clippy.log           cargo clippy --workspace --all-targets -j 3 -- -D warnings          exit=0
+  gates/fmt.log              cargo fmt --all -- --check                                          exit=0
+  gates/build-evidence.log   cargo build -p editroom-app --features evidence -j 3                exit=0
+  gates/clippy-evidence.log  cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings  exit=0
+  gates/api-snapshot.log     scripts/api-snapshot.sh --check                                     exit=0
+  gates/dup-ledger.log       scripts/dup-ledger.py --check                                       exit=0
+  gates/dup-selftest.log     scripts/dup-ledger.py --selftest                                    exit=0
+  gates/smoke.log            CARGO_JOBS=3 scripts/smoke.sh (temporary .media symlink, removed)   exit=0
+  e2e.log                    CARGO_JOBS=3 E2E_OUT_DIR=docs/evidence/p2/ui13 bash scripts/e2e-captions-ui.sh -> PASS 13 shots (en/zh-Hans/ja exit 0, stdout 0 bytes)
+  red-green/red.log, green.log                    first-round red/green (caption text + TabStrip cache)
+  red-green/review-p1-red.log, review-p1-green.log  review P1 red/green (3 tests fail; restored 16 passed)
+  red-green/review-p2-drag-click-red.log, review-p2-drag-click-green.log  re-review P2 red/green (drag release collapsed to "world"; fixed passes)
+
+shots (docs/evidence/p2/ui13/shots/, 13 PNG; sha256 in e2e.log):
+  01_caption_selected_en.png ... 13_caption_section_folded_en.png

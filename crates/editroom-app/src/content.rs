@@ -8,7 +8,9 @@
 //! library's click / double-click, drag-and-drop of files, the in-app path
 //! prompt, and the export sheet.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use gpui::{
@@ -277,8 +279,13 @@ enum DragState {
     /// A press in the focused caption text field (issue 43): the press placed
     /// the cursor (and, with ⇧, extended the selection); pointer moves move
     /// the cursor to the hit offset while the anchor stays put, selecting.
-    /// Ends on mouse-up (or a release over the lanes).
-    CaptionText,
+    /// The last pointer position (window coordinates) is kept so the 33 ms
+    /// tick can scroll the 1–4 line window while the pointer is held above
+    /// or below the field (issue 44). Ends on mouse-up (or a release over the
+    /// lanes).
+    CaptionText {
+        pointer: (f32, f32),
+    },
     Scrub,
     Move {
         clips: Vec<editroom_editor::ClipId>,
@@ -458,6 +465,13 @@ enum DiscardOutcome {
     Nothing,
 }
 
+/// Pointer travel (points) above which a press/release on the focused caption
+/// text field is a drag rather than a click: GPUI's div click synthesis uses
+/// the same 2 pt `DRAG_THRESHOLD` (gpui-0.3.0 `elements/div.rs`). The focused
+/// click listener ignores moved clicks so double/triple-click drags keep
+/// their extended selection.
+const CAPTION_CLICK_DRAG_THRESHOLD: f32 = 2.0;
+
 impl Workspace {
     pub fn new(backend: BackendHandle, ui: UiState, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
@@ -474,6 +488,7 @@ impl Workspace {
                         // The 0.8 s idle auto-commit of a live marker rename
                         // runs on the same tick (original `live(autoCommit:)`).
                         this.tick_marker_idle_commit(std::time::Instant::now());
+                        this.tick_caption_text_autoscroll();
                         this.drain_backend_events(cx);
                         cx.notify();
                     })
@@ -1924,19 +1939,245 @@ impl Workspace {
         if event.button != MouseButton::Left || self.ui.script_mode {
             return;
         }
-        if self.caption_text_down_core(
-            f32::from(event.position.x),
-            f32::from(event.position.y),
-            event.modifiers.shift,
-        ) {
+        let x = f32::from(event.position.x);
+        let y = f32::from(event.position.y);
+        let handled = if event.click_count == 1 {
+            self.caption_text_down_core(x, y, event.modifiers.shift)
+        } else {
+            self.caption_text_down_click_core(x, y, event.modifiers.shift, event.click_count)
+        };
+        if handled {
             cx.notify();
+        }
+    }
+
+    /// The unfocused caption text field's click (issue 44): a click focuses
+    /// the field (seeding it from the picked block, as
+    /// [`Workspace::focus_caption_text_core`] does) and puts the cursor at
+    /// the clicked position — or selects the word / logical line on a
+    /// double / triple click — through the same geometry the focused field
+    /// uses. A keyboard-generated click (no pointer position) keeps the old
+    /// focus-only behavior (cursor at the end). The edit and blur-commit
+    /// semantics are unchanged: focusing only seeds the buffer, and a
+    /// blur still commits what was typed as one undo step.
+    pub(crate) fn on_caption_text_click(&mut self, event: &ClickEvent, cx: &mut Context<Self>) {
+        if self.ui.script_mode {
+            // Scripted sessions never send mouse clicks; keep the old
+            // focus action's effect if one is synthesized anyway.
+            self.focus_caption_text_core();
+            cx.notify();
+            return;
+        }
+        let click_count = match event {
+            ClickEvent::Mouse(mouse) => mouse.down.click_count,
+            _ => 1,
+        };
+        let position = event
+            .mouse_position()
+            .map(|point| (f32::from(point.x), f32::from(point.y)));
+        if self.caption_text_focus_click_core(position, click_count) {
+            cx.notify();
+        }
+    }
+
+    /// [`Workspace::on_caption_text_click`] without the GPUI types (tests).
+    /// Returns true when the focus or the cursor/selection changed.
+    ///
+    /// The bounds come from the last paint of the **unfocused** field (this
+    /// listener belongs to that element, even when a quick second click
+    /// still lands on the old frame after the first click focused the
+    /// field), so both the click placement and the word/line selection use
+    /// the unfocused `.line_clamp(4)` geometry: its window always starts at
+    /// the first display line. The focused field's cursor-following window
+    /// would map row 0 to line `total - 4` after the buffer was seeded with
+    /// the cursor at the end (review P1).
+    pub(crate) fn caption_text_focus_click_core(
+        &mut self,
+        position: Option<(f32, f32)>,
+        click_count: usize,
+    ) -> bool {
+        let already_focused =
+            self.ui.text_focus == TextFocus::CaptionText && self.ui.caption_edit_block.is_some();
+        if already_focused {
+            // The click landed on the unfocused field painted before the
+            // first click's focus frame (e.g. the second press of a quick
+            // double-click): apply the word/line selection; a single click
+            // is the focused field's own mouse-down handler.
+            if click_count < 2 {
+                return false;
+            }
+        } else {
+            self.focus_caption_text_core();
+            if self.ui.text_focus != TextFocus::CaptionText {
+                return false;
+            }
+        }
+        let Some((x, y)) = position else {
+            return !already_focused;
+        };
+        let Some(bounds) = self
+            .ui
+            .caption_field_bounds
+            .lock()
+            .ok()
+            .and_then(|bounds| bounds.get("caption-text-field").copied())
+        else {
+            return !already_focused;
+        };
+        if !point_in(bounds, px(x), px(y)) {
+            // The recorded bounds are stale (the field moved/resized since
+            // the last paint): do not select at a wrong offset (review
+            // P2-2). The first click has already focused and seeded the
+            // buffer; a single click leaves the cursor at its end.
+            return !already_focused;
+        }
+        self.caption_text_select_at_core(bounds, x, y, false, click_count, true);
+        true
+    }
+
+    /// The focused caption text field's click listener (review P2-3): the
+    /// mouse-down handler already handles plain clicks, drags and
+    /// double/triple-click word/line selection; this covers a quick
+    /// double/triple click whose press hit the old unfocused frame but whose
+    /// click landed on the newly focused hitbox (the old Focus action only
+    /// early-returned there, losing the word selection). Uses the focused
+    /// field's cursor-following window. A single click is a no-op; a missing
+    /// seed still focuses like the old action.
+    ///
+    /// A click whose press/release moved farther than
+    /// [`CAPTION_CLICK_DRAG_THRESHOLD`] is a drag, not a click: GPUI still
+    /// fires the click listener when the element has no `on_drag` listener
+    /// to take the pending press, so without this guard a double/triple
+    /// click followed by a drag would re-select one word/line at the release
+    /// point and collapse the dragged selection (review P2 regression).
+    pub(crate) fn on_caption_text_focused_click(
+        &mut self,
+        event: &ClickEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if self.ui.script_mode {
+            return;
+        }
+        let (click_count, moved) = match event {
+            ClickEvent::Mouse(mouse) => {
+                let dx = f32::from(mouse.up.position.x) - f32::from(mouse.down.position.x);
+                let dy = f32::from(mouse.up.position.y) - f32::from(mouse.down.position.y);
+                (
+                    mouse.down.click_count,
+                    dx * dx + dy * dy > CAPTION_CLICK_DRAG_THRESHOLD * CAPTION_CLICK_DRAG_THRESHOLD,
+                )
+            }
+            _ => (1, false),
+        };
+        if moved {
+            // The drag selection was applied by the move/up handlers; the
+            // release click must not collapse it back to a word/line.
+            return;
+        }
+        let position = event
+            .mouse_position()
+            .map(|point| (f32::from(point.x), f32::from(point.y)));
+        if self.caption_text_focused_click_core(position, click_count) {
+            cx.notify();
+        }
+    }
+
+    /// [`Workspace::on_caption_text_focused_click`] without the GPUI types
+    /// (tests). Returns true when the focus or selection changed.
+    pub(crate) fn caption_text_focused_click_core(
+        &mut self,
+        position: Option<(f32, f32)>,
+        click_count: usize,
+    ) -> bool {
+        if self.ui.text_focus != TextFocus::CaptionText || self.ui.caption_edit_block.is_none() {
+            // Mirrors the old Focus action when the buffer was not seeded.
+            self.focus_caption_text_core();
+            return true;
+        }
+        if click_count < 2 {
+            // A single click is the focused field's mouse-down handler.
+            return false;
+        }
+        let Some((x, y)) = position else {
+            return false;
+        };
+        let Some(bounds) = self
+            .ui
+            .caption_field_bounds
+            .lock()
+            .ok()
+            .and_then(|bounds| bounds.get("caption-text-field").copied())
+        else {
+            return false;
+        };
+        if !point_in(bounds, px(x), px(y)) {
+            return false;
+        }
+        self.caption_text_select_at_core(bounds, x, y, false, click_count, false);
+        true
+    }
+
+    /// Places the caret/selection for a click at window point `(x, y)`
+    /// inside the caption text field's `bounds`: a single click places the
+    /// caret (with `extend` keeping the press/⇧ anchor), a double-click
+    /// selects the word under the pointer's character cell, a triple-click
+    /// selects the logical line. `from_top` chooses the geometry: `true`
+    /// for the unfocused `.line_clamp(4)` box (first display lines only,
+    /// see [`Workspace::caption_text_focus_click_core`]), `false` for the
+    /// focused field's cursor-following visible window.
+    fn caption_text_select_at_core(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        x: f32,
+        y: f32,
+        extend: bool,
+        click_count: usize,
+        from_top: bool,
+    ) {
+        let rel_x = x - f32::from(bounds.origin.x);
+        let rel_y = y - f32::from(bounds.origin.y);
+        let offset = if from_top {
+            inspector::caption_text_hit_from_top(&self.ui.caption_text, rel_x, rel_y)
+        } else {
+            inspector::caption_text_hit(&self.ui.caption_text, rel_x, rel_y)
+        };
+        if click_count >= 3 {
+            self.ui.caption_text.select_line_at(offset);
+        } else if click_count == 2 {
+            // Word selection starts from the character cell under the
+            // pointer (not the nearest boundary) so either half of a letter
+            // selects its word.
+            let char_start = if from_top {
+                inspector::caption_text_char_hit_from_top(&self.ui.caption_text, rel_x, rel_y)
+            } else {
+                inspector::caption_text_char_hit(&self.ui.caption_text, rel_x, rel_y)
+            };
+            match char_start {
+                Some(char_start) => {
+                    self.ui.caption_text.select_word_at(char_start);
+                }
+                None => self.ui.caption_text.place_cursor(offset, false),
+            }
+        } else {
+            self.ui.caption_text.place_cursor(offset, extend);
         }
     }
 
     /// [`Workspace::caption_text_mouse_down`] without the GPUI types (also
     /// drives the tests). Returns true when the press hit the focused caption
-    /// text field.
+    /// text field. A plain press places the cursor; a second press selects
+    /// the word under the pointer and a third the logical line (issue 44).
     pub(crate) fn caption_text_down_core(&mut self, x: f32, y: f32, extend: bool) -> bool {
+        self.caption_text_down_click_core(x, y, extend, 1)
+    }
+
+    fn caption_text_down_click_core(
+        &mut self,
+        x: f32,
+        y: f32,
+        extend: bool,
+        click_count: usize,
+    ) -> bool {
         if self.ui.text_focus != TextFocus::CaptionText {
             return false;
         }
@@ -1952,21 +2193,23 @@ impl Workspace {
         if !point_in(bounds, px(x), px(y)) {
             return false;
         }
-        let offset = self.caption_text_offset_at(&self.ui.caption_text, bounds, x, y);
-        self.ui.caption_text.place_cursor(offset, extend);
-        self.drag = DragState::CaptionText;
+        self.caption_text_select_at_core(bounds, x, y, extend, click_count, false);
+        self.drag = DragState::CaptionText { pointer: (x, y) };
         true
     }
 
     /// One pointer move during a caption text selection drag: place the
     /// cursor at the offset under `(x, y)` while keeping the press / ⇧
     /// anchor, so the selection follows the pointer (the hit clamps to the
-    /// field's first/last visible rows and line ends). Returns true when the
-    /// cursor or selection moved.
+    /// field's first/last visible rows and line ends). Also remembers the
+    /// pointer so [`Workspace::tick_caption_text_autoscroll`] can scroll the
+    /// visible lines while it is held outside the field. Returns true when
+    /// the cursor or selection moved.
     pub(crate) fn caption_text_drag_core(&mut self, x: f32, y: f32) -> bool {
-        if !matches!(self.drag, DragState::CaptionText) {
+        let DragState::CaptionText { pointer } = &mut self.drag else {
             return false;
-        }
+        };
+        *pointer = (x, y);
         let Some(bounds) = self
             .ui
             .caption_field_bounds
@@ -1978,6 +2221,79 @@ impl Workspace {
         };
         let offset = self.caption_text_offset_at(&self.ui.caption_text, bounds, x, y);
         let before = (self.ui.caption_text.cursor, self.ui.caption_text.anchor);
+        self.ui.caption_text.place_cursor(offset, true);
+        (self.ui.caption_text.cursor, self.ui.caption_text.anchor) != before
+    }
+
+    /// Drag auto-scroll for the caption text field (issue 44), run from the
+    /// 33 ms tick: while a selection drag holds the pointer above or below
+    /// the field, move the caret one display line in that direction
+    /// (keeping the drag anchor, so the selection grows) — the 1–4 line
+    /// visible window follows the caret, scrolling the text. Returns true
+    /// when the caret moved. Inactive outside a drag, when the field is not
+    /// focused (review P2-1: a drag interrupted by a blur must not keep
+    /// moving the caption buffer), inside the field's vertical extent, at
+    /// the first/last line, and in script mode.
+    pub(crate) fn tick_caption_text_autoscroll(&mut self) -> bool {
+        if self.ui.script_mode || self.ui.text_focus != TextFocus::CaptionText {
+            return false;
+        }
+        let (x, y) = match &self.drag {
+            DragState::CaptionText { pointer } => *pointer,
+            _ => return false,
+        };
+        let Some(bounds) = self
+            .ui
+            .caption_field_bounds
+            .lock()
+            .ok()
+            .and_then(|bounds| bounds.get("caption-text-field").copied())
+        else {
+            return false;
+        };
+        let top = f32::from(bounds.origin.y);
+        let bottom = top + f32::from(bounds.size.height);
+        let direction = if y > bottom {
+            1_isize
+        } else if y < top {
+            -1_isize
+        } else {
+            return false;
+        };
+        self.caption_text_scroll_line_core(bounds, x, direction)
+    }
+
+    /// One display-line step of [`Workspace::tick_caption_text_autoscroll`]:
+    /// move the caret to the line `direction` away from the caret's line,
+    /// at the nearest character boundary to the pointer's x, extending the
+    /// selection. The caret never leaves the text (the new line must be in
+    /// range), so the visible window cannot scroll past the first/last line.
+    fn caption_text_scroll_line_core(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        x: f32,
+        direction: isize,
+    ) -> bool {
+        let input = &self.ui.caption_text;
+        let lines = text_input::wrapped_lines(
+            &input.text,
+            inspector::CAPTION_TEXT_WRAP_WIDTH,
+            inspector::caption_char_width,
+        );
+        let Some(index) = text_input::line_index_at(&lines, input.cursor) else {
+            return false;
+        };
+        let Some(target) = index
+            .checked_add_signed(direction)
+            .filter(|&target| target < lines.len())
+        else {
+            return false;
+        };
+        let text_x = x
+            - f32::from(bounds.origin.x)
+            - (inspector::CAPTION_TEXT_BORDER + inspector::CAPTION_TEXT_PAD_X);
+        let offset = inspector::caption_text_offset_on_line(&input.text, lines[target], text_x);
+        let before = (input.cursor, input.anchor);
         self.ui.caption_text.place_cursor(offset, true);
         (self.ui.caption_text.cursor, self.ui.caption_text.anchor) != before
     }
@@ -4350,7 +4666,7 @@ impl Workspace {
             return self.splitter_move_core(px_x, px_y, window_height);
         }
         match &self.drag {
-            DragState::CaptionText => self.caption_text_drag_core(px_x, px_y),
+            DragState::CaptionText { .. } => self.caption_text_drag_core(px_x, px_y),
             DragState::Slider { id, action, bounds } => {
                 let ratio = slider_ratio_at(*bounds, px_x);
                 self.ui.slider_draft = Some((id.to_string(), ratio));
@@ -4453,7 +4769,7 @@ impl Workspace {
             DragState::VerticalSplit { .. } | DragState::HorizontalSplit { .. } => {}
             // The caption text drag already applied every move; releasing
             // just ends it (the selection stays as the last move left it).
-            DragState::CaptionText => {}
+            DragState::CaptionText { .. } => {}
             other => {
                 self.drag = other;
             }
@@ -5109,9 +5425,15 @@ impl Workspace {
             self.close_marker_panel_core();
         }
         // Leaving the caption text field commits what was typed (original
-        // CaptionTextField blur → commit).
+        // CaptionTextField blur → commit) and drops any caption selection
+        // drag: if the release was lost (outside the window or over an
+        // occluding band) the 33 ms auto-scroll tick must not keep moving
+        // the caret without focus (review P2-1).
         if focus != TextFocus::CaptionText && self.ui.text_focus == TextFocus::CaptionText {
             self.commit_caption_text_edit_core();
+            if matches!(self.drag, DragState::CaptionText { .. }) {
+                self.drag = DragState::None;
+            }
         }
         self.ui.text_focus = focus;
     }
@@ -5966,7 +6288,7 @@ impl Workspace {
         // runs ahead of the root's, which also delivers the same move), so
         // the drag is routed here too — idempotent with the root handler,
         // and the hit clamps to the last visible row / line end.
-        if matches!(self.drag, DragState::CaptionText) {
+        if matches!(self.drag, DragState::CaptionText { .. }) {
             self.caption_text_drag_core(f32::from(x), f32::from(y));
             return;
         }
@@ -6080,7 +6402,7 @@ impl Workspace {
             | DragState::HorizontalSplit { .. }
             | DragState::NewTrackZone { .. }
             | DragState::CaptionMarquee { .. }
-            | DragState::CaptionText => {}
+            | DragState::CaptionText { .. } => {}
             DragState::None => {
                 // Skimming previews the frame under the pointer on its own
                 // skimmer line; the playhead stays put (the original
@@ -6129,7 +6451,7 @@ impl Workspace {
         // listeners run before the root's (which also ends it), so this is
         // idempotent with the root handler and the selection stays as the
         // last move left it.
-        if matches!(self.drag, DragState::CaptionText) {
+        if matches!(self.drag, DragState::CaptionText { .. }) {
             self.drag = DragState::None;
             return;
         }
@@ -7096,8 +7418,26 @@ pub(crate) fn tab_strip_visible_range_measured(
 /// the UI family with the active language's CJK fallbacks). When shaping
 /// fails the old fixed allowance ([`TAB_MORE_WIDTH`]) stands in, so the
 /// split stays conservative.
+#[allow(dead_code)] // uncached measurement, kept for the public API snapshot and tests; the strip uses `tab_more_button_width_cached`
 pub(crate) fn tab_more_button_width(window: &mut Window, label: &str) -> f32 {
-    let chrome = TAB_MORE_PAD_X * 2.0 + TAB_MORE_GAP + TAB_MORE_CHEVRON;
+    tab_more_width_from_measurement(measure_tab_more_label(window, label))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Shaping calls made by `measure_tab_more_label` on this test thread:
+    /// the width-cache test asserts a repaint does not re-shape the label.
+    static TAB_MORE_SHAPES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// Title-bar tab-strip paint callbacks on this test thread (frames).
+    static TAB_STRIP_PAINTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Shapes the "N more tabs" label with the button's font (11.5 pt, MEDIUM,
+/// the UI family with the active language's CJK fallbacks), returning its
+/// width; `None` when shaping fails or yields no usable width.
+fn measure_tab_more_label(window: &mut Window, label: &str) -> Option<f32> {
+    #[cfg(test)]
+    TAB_MORE_SHAPES.with(|count| count.set(count.get() + 1));
     let font = gpui::Font {
         family: SharedString::from(theme::SANS),
         fallbacks: crate::widgets::ui_fallbacks(),
@@ -7112,7 +7452,7 @@ pub(crate) fn tab_more_button_width(window: &mut Window, label: &str) -> f32 {
         underline: None,
         strikethrough: None,
     };
-    let measured = window
+    window
         .text_system()
         .shape_text(
             SharedString::from(label.to_string()),
@@ -7123,8 +7463,52 @@ pub(crate) fn tab_more_button_width(window: &mut Window, label: &str) -> f32 {
         )
         .ok()
         .and_then(|lines| lines.first().map(|line| f32::from(line.width())))
-        .filter(|width| width.is_finite() && *width > 0.0);
+        .filter(|width| width.is_finite() && *width > 0.0)
+}
+
+/// The button's full width for a label measurement: the fixed chrome plus
+/// the label, or the original `TabStrip.moreWidth` fallback (`TAB_MORE_WIDTH`)
+/// when the label could not be measured.
+fn tab_more_width_from_measurement(measured: Option<f32>) -> f32 {
+    let chrome = TAB_MORE_PAD_X * 2.0 + TAB_MORE_GAP + TAB_MORE_CHEVRON;
     chrome + measured.unwrap_or(TAB_MORE_WIDTH - chrome)
+}
+
+/// [`tab_more_width_from_measurement`] with a per-(language, hidden count)
+/// width cache: a hit skips measuring; a successful measurement is stored;
+/// a failed measurement is not cached, so the next frame retries while the
+/// fixed fallback stands in for this one.
+fn tab_more_width_cached(
+    cache: &Mutex<HashMap<(i18n::Lang, usize), f32>>,
+    lang: i18n::Lang,
+    hidden: usize,
+    measure: impl FnOnce() -> Option<f32>,
+) -> f32 {
+    if let Ok(guard) = cache.lock()
+        && let Some(&width) = guard.get(&(lang, hidden))
+    {
+        return width;
+    }
+    let measured = measure();
+    let width = tab_more_width_from_measurement(measured);
+    if measured.is_some()
+        && let Ok(mut guard) = cache.lock()
+    {
+        guard.insert((lang, hidden), width);
+    }
+    width
+}
+
+/// [`tab_more_button_width`] for `hidden` hidden tabs in the active
+/// language, from [`UiState::tab_more_widths`]: the split asks for the
+/// button width on every frame, so the shaped label is cached instead of
+/// re-shaping `"N more tabs"` each frame (issue 44).
+fn tab_more_button_width_cached(ui: &UiState, window: &mut Window, hidden: usize) -> f32 {
+    let lang = i18n::current();
+    tab_more_width_cached(&ui.tab_more_widths, lang, hidden, || {
+        let label = tab_more_label(hidden);
+        measure_tab_more_label(window, &label)
+    })
 }
 
 /// The "N more tabs" label for `hidden` hidden tabs (the same text the
@@ -7158,8 +7542,7 @@ pub(crate) fn tab_strip_window_range(
         .filter(|width| width.is_finite() && *width > 0.0)
         .unwrap_or(fallback);
     tab_strip_visible_range_measured(available, tab_count, active, |hidden| {
-        let label = tab_more_label(hidden);
-        tab_more_button_width(window, &label)
+        tab_more_button_width_cached(ui, window, hidden)
     })
 }
 
@@ -7307,9 +7690,33 @@ fn title_bar(
                     // the right-hand pill group, so this is the measured
                     // budget instead of the fixed model.
                     let width_slot = ui.tab_strip_width.clone();
-                    widgets::canvas_of(move |bounds, _window, _cx| {
-                        if let Ok(mut slot) = width_slot.lock() {
-                            *slot = Some(f32::from(bounds.size.width));
+                    let view = cx.weak_entity();
+                    widgets::canvas_of(move |bounds, window, _cx| {
+                        #[cfg(test)]
+                        TAB_STRIP_PAINTS.with(|count| count.set(count.get() + 1));
+                        let width = f32::from(bounds.size.width);
+                        let changed = if let Ok(mut slot) = width_slot.lock() {
+                            let changed = match *slot {
+                                Some(previous) => (previous - width).abs() > 0.5,
+                                None => true,
+                            };
+                            *slot = Some(width);
+                            changed
+                        } else {
+                            false
+                        };
+                        if changed {
+                            // The overflow split is computed during render,
+                            // before layout measures this flex box: the frame
+                            // just painted used the previous (or fallback)
+                            // width. Schedule one follow-up frame right after
+                            // this paint (instead of waiting for the 33 ms
+                            // tick) so the strip corrects immediately. A
+                            // one-frame lag remains — GPUI has no laid-out
+                            // width during render.
+                            window.on_next_frame(move |_window, cx| {
+                                let _ = view.update(cx, |_, cx| cx.notify());
+                            });
                         }
                     })
                     .size_full()
@@ -17759,21 +18166,34 @@ mod tests {
         assert!(helper.contains("MouseButton::Left"));
         assert!(helper.contains("MouseButton::Right"));
         assert!(helper.contains("cx.stop_propagation()"));
-        assert!(!helper.contains(".occlude()"));
+        // Issue 44: hover under a popup is a geometric hit-test result in
+        // GPUI (`Hitbox::is_hovered` reads `mouse_hit_test.ids` up to
+        // `hover_hitbox_count`), not a move-listener effect, so an
+        // `on_mouse_move` + stop_propagation guard cannot clear it. The only
+        // hitbox behaviors that would are `.occlude()` /
+        // `.block_mouse_except_scroll()` — both also deny the root's move/up
+        // listeners when a drag crosses the card (the root drag trap,
+        // Wave 6/7). Cards therefore stay non-occluding and stop only
+        // mouse-downs.
         let overlay = function_source(menu_src, "pub fn overlay(");
         assert_eq!(
             overlay.matches("block_popup_mouse_down(").count(),
             2,
             "the main card and the submenu card both stop mouse-down"
         );
-        assert!(!overlay.contains(".occlude()"));
         let inspector_src = include_str!("inspector.rs");
         let font = function_source(inspector_src, "pub(crate) fn caption_font_overlay");
         assert!(font.contains("block_popup_mouse_down("));
-        assert!(!font.contains(".occlude()"));
         let palette = function_source(inspector_src, "pub(crate) fn caption_color_overlay");
         assert!(palette.contains("block_popup_mouse_down("));
-        assert!(!palette.contains(".occlude()"));
+        for body in [helper, overlay, font, palette] {
+            assert!(!body.contains(".occlude()"), "popup cards must not occlude");
+            assert!(!body.contains(".occlude_mouse("));
+            assert!(
+                !body.contains(".block_mouse_except_scroll("),
+                "blocking hover via the hitbox also blocks the root move/up drag"
+            );
+        }
     }
 
     #[test]
@@ -18010,7 +18430,7 @@ mod tests {
             (
                 ws.ui.caption_text.cursor,
                 ws.ui.caption_text.selection(),
-                matches!(ws.drag, DragState::CaptionText),
+                matches!(ws.drag, DragState::CaptionText { .. }),
                 ws.ui.text_focus,
                 ws.ui.caption_selection.clone(),
                 ws.backend.with(|backend| backend.selection()),
@@ -18123,6 +18543,825 @@ mod tests {
             }),
             "hello world",
             "the blur commit was one undo step"
+        );
+    }
+
+    /// Issue 44: a focused caption text field selects the word under a
+    /// double-click (Unicode word rules: latin/digits/underscore, contiguous
+    /// CJK runs, punctuation and whitespace runs) and the logical line under
+    /// a triple-click. Driven through real GPUI events so the click count,
+    /// the hit geometry and the bounds from the last paint are exercised.
+    #[gpui::test]
+    async fn caption_text_double_click_selects_words_and_triple_click_selects_the_line(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |ws| {
+            ws.select_captions_core(vec!["b1".into()]);
+            ws.focus_caption_text_core();
+            ws.ui.caption_text.set_text("hello world 你好 世界");
+        });
+        cx.run_until_parked();
+        let bounds = view.read_with(cx, |ws, _| {
+            *ws.ui
+                .caption_field_bounds
+                .lock()
+                .unwrap()
+                .get("caption-text-field")
+                .expect("the focused caption text field was painted")
+        });
+        let origin_x = f32::from(bounds.origin.x)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_X;
+        let line_y = f32::from(bounds.origin.y)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_Y
+            + inspector::CAPTION_TEXT_LINE_HEIGHT / 2.0;
+        let plain = gpui::Modifiers::default();
+        let left = gpui::MouseButton::Left;
+        // "hello world 你好 世界": hello 0..37, space 37..40.4, world
+        // 40.4..77.4, space 77.4..80.8, 你 80.8..92.8, 好 92.8..104.8.
+        let double = |cx: &mut gpui::VisualTestContext, dx: f32| {
+            let x = origin_x + dx;
+            double_click_at(cx, x, line_y, plain);
+        };
+        double(cx, 44.0);
+        let word = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_text.cursor,
+                ws.ui.caption_text.selection(),
+                ws.ui.caption_text.selected_text().map(str::to_string),
+                matches!(ws.drag, DragState::None),
+            )
+        });
+        assert_eq!(word.0, 11);
+        assert_eq!(word.1, Some((6, 11)));
+        assert_eq!(word.2.as_deref(), Some("world"));
+        assert!(word.3, "the release ended the drag");
+        // A CJK double-click selects the contiguous CJK run.
+        double(cx, 96.0);
+        let cjk = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_text.selection(),
+                ws.ui.caption_text.selected_text().map(str::to_string),
+            )
+        });
+        assert_eq!(cjk.0, Some((12, 18)));
+        assert_eq!(cjk.1.as_deref(), Some("你好"));
+        // A triple-click selects the whole logical line.
+        let pos = gpui::point(px(origin_x + 10.0), px(line_y));
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: pos,
+            modifiers: plain,
+            button: left,
+            click_count: 3,
+            first_mouse: false,
+        });
+        cx.simulate_event(gpui::MouseUpEvent {
+            position: pos,
+            modifiers: plain,
+            button: left,
+            click_count: 3,
+        });
+        let line = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_text.cursor,
+                ws.ui.caption_text.selection(),
+                ws.ui.caption_text.selected_text().map(str::to_string),
+            )
+        });
+        assert_eq!(line.0, 25);
+        assert_eq!(line.1, Some((0, 25)));
+        assert_eq!(line.2.as_deref(), Some("hello world 你好 世界"));
+    }
+
+    /// Issue 44: clicking the unfocused caption text field focuses it and
+    /// puts the cursor at the clicked character boundary (not at the end as
+    /// the old focus action did), keeping the one-step blur commit; the
+    /// `--script` path keeps the focus-at-the-end behavior.
+    #[gpui::test]
+    async fn caption_text_unfocused_click_focuses_and_places_the_cursor_at_the_click(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |ws| {
+            ws.select_captions_core(vec!["b1".into()]);
+            assert_eq!(ws.ui.text_focus, TextFocus::None);
+        });
+        cx.run_until_parked();
+        let bounds = view.read_with(cx, |ws, _| {
+            *ws.ui
+                .caption_field_bounds
+                .lock()
+                .unwrap()
+                .get("caption-text-field")
+                .expect("the unfocused caption text field was painted")
+        });
+        let text_x = f32::from(bounds.origin.x)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_X;
+        let y = f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.0;
+        let plain = gpui::Modifiers::default();
+        let left = gpui::MouseButton::Left;
+        // 36 pt into "hello world" is nearest to the boundary after "hello".
+        let pos = gpui::point(px(text_x + 36.0), px(y));
+        cx.simulate_mouse_down(pos, left, plain);
+        cx.simulate_mouse_up(pos, left, plain);
+        let after = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.text_focus,
+                ws.ui.caption_edit_block.clone(),
+                ws.ui.caption_text.text.clone(),
+                ws.ui.caption_text.cursor,
+                ws.ui.caption_text.selection(),
+            )
+        });
+        assert_eq!(after.0, TextFocus::CaptionText);
+        assert_eq!(after.1.as_deref(), Some("b1"));
+        assert_eq!(after.2, "hello world");
+        assert_eq!(
+            after.3, 5,
+            "the click places the cursor after hello, not at the end"
+        );
+        assert_eq!(after.4, None);
+        // Typing inserts at the clicked position; blurring commits it as one
+        // undo step.
+        view.update(cx, |ws, _| {
+            ws.ui.caption_text.insert("!");
+            ws.caption_text_typed_core();
+        });
+        assert_eq!(
+            view.read_with(cx, |ws, _| {
+                ws.backend.snapshot().captions.blocks[0].text.clone()
+            }),
+            "hello! world"
+        );
+        cx.simulate_mouse_down(gpui::point(px(20.0), px(10.0)), left, plain);
+        cx.simulate_mouse_up(gpui::point(px(20.0), px(10.0)), left, plain);
+        let blurred = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.text_focus,
+                ws.ui.caption_edit_block.clone(),
+                ws.backend.snapshot().captions.blocks[0].text.clone(),
+            )
+        });
+        assert_eq!(blurred.0, TextFocus::None, "a press elsewhere blurs");
+        assert_eq!(blurred.1, None, "blur commits the caption text edit");
+        assert_eq!(blurred.2, "hello! world");
+        view.update(cx, |ws, _| {
+            ws.backend.with(|backend| backend.undo());
+        });
+        assert_eq!(
+            view.read_with(cx, |ws, _| {
+                ws.backend.snapshot().captions.blocks[0].text.clone()
+            }),
+            "hello world",
+            "the blur commit was one undo step"
+        );
+    }
+
+    /// The second click of a quick double-click can still land on the
+    /// unfocused field painted before the first click's focus frame: the
+    /// click core selects the word / line there too. Script mode keeps the
+    /// old focus-only behavior (cursor at the end).
+    #[test]
+    fn caption_text_focus_click_core_handles_stale_frames_and_script_mode() {
+        let mut ws = two_captions();
+        ws.ui.caption_field_bounds.lock().unwrap().insert(
+            "caption-text-field",
+            Bounds {
+                origin: gpui::point(px(1000.0), px(100.0)),
+                size: gpui::size(px(286.0), px(28.0)),
+            },
+        );
+        // Already focused (the buffer was seeded by the first click): a
+        // second click with click_count 2 selects the word under the pointer.
+        ws.ui.text_focus = TextFocus::CaptionText;
+        ws.ui.caption_edit_block = Some("b1".to_string());
+        ws.ui.caption_text.set_text("hello world");
+        assert!(ws.caption_text_focus_click_core(Some((1000.0 + 1.0 + 8.0 + 44.0, 114.0)), 2));
+        assert_eq!(ws.ui.caption_text.selected_text(), Some("world"));
+        assert!(ws.caption_text_focus_click_core(Some((1000.0 + 1.0 + 8.0 + 10.0, 114.0)), 3));
+        assert_eq!(ws.ui.caption_text.selected_text(), Some("hello world"));
+        // A single click on an already-focused field is the focused field's
+        // own mouse-down handler; the click core leaves it alone.
+        assert!(!ws.caption_text_focus_click_core(Some((1010.0, 114.0)), 1));
+
+        // The focus core still seeds a fresh buffer at the end (the
+        // keyboard / script path).
+        let mut ws = two_captions();
+        ws.select_captions_core(vec!["b1".into()]);
+        ws.focus_caption_text_core();
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        assert_eq!(ws.ui.caption_text.cursor, ws.ui.caption_text.text.len());
+        assert_eq!(ws.ui.caption_text.selection(), None);
+    }
+
+    /// Issue 44: a click in `--script` mode (there is no real mouse; this
+    /// guards a synthesized one) keeps the old behavior: focus only, cursor
+    /// at the end, no click-position placement.
+    #[gpui::test]
+    async fn caption_text_script_mode_click_only_focuses_at_the_end(cx: &mut gpui::TestAppContext) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |ws| {
+            ws.ui.script_mode = true;
+            ws.select_captions_core(vec!["b1".into()]);
+        });
+        cx.run_until_parked();
+        let bounds = view.read_with(cx, |ws, _| {
+            *ws.ui
+                .caption_field_bounds
+                .lock()
+                .unwrap()
+                .get("caption-text-field")
+                .expect("the unfocused caption text field was painted")
+        });
+        let x = f32::from(bounds.origin.x)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_X
+            + 36.0;
+        let y = f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.0;
+        let plain = gpui::Modifiers::default();
+        cx.simulate_mouse_down(gpui::point(px(x), px(y)), gpui::MouseButton::Left, plain);
+        cx.simulate_mouse_up(gpui::point(px(x), px(y)), gpui::MouseButton::Left, plain);
+        let state = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.text_focus,
+                ws.ui.caption_text.cursor,
+                ws.ui.caption_text.text.len(),
+            )
+        });
+        assert_eq!(state.0, TextFocus::CaptionText);
+        assert_eq!(state.1, state.2, "script mode keeps the cursor at the end");
+    }
+
+    /// Review P2 regression: GPUI still fires the focused field's click
+    /// listener after a drag (the element has no `on_drag` listener to take
+    /// the pending press), so a double/triple-click that turns into a drag
+    /// must keep the dragged selection instead of re-selecting one
+    /// word/line at the release point. Stationary multi-clicks still select
+    /// the word/line, and a single-click drag is unchanged.
+    #[gpui::test]
+    async fn caption_text_focused_click_fallback_ignores_drags_and_keeps_multiclicks(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |ws| {
+            ws.select_captions_core(vec!["b1".into()]);
+            ws.focus_caption_text_core();
+        });
+        cx.run_until_parked();
+        let bounds = view.read_with(cx, |ws, _| {
+            *ws.ui
+                .caption_field_bounds
+                .lock()
+                .unwrap()
+                .get("caption-text-field")
+                .expect("the focused caption text field was painted")
+        });
+        let origin_x = f32::from(bounds.origin.x)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_X;
+        let line_y = f32::from(bounds.origin.y)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_Y
+            + inspector::CAPTION_TEXT_LINE_HEIGHT / 2.0;
+        let plain = gpui::Modifiers::default();
+        let left = gpui::MouseButton::Left;
+        let at = |dx: f32| gpui::point(px(origin_x + dx), px(line_y));
+        let state = |ws: &Workspace| {
+            (
+                ws.ui.caption_text.selection(),
+                ws.ui.caption_text.selected_text().map(str::to_string),
+            )
+        };
+        // Focused double-click on "hello" (x 10) then drag to x 55 (inside
+        // "world"): the down selects "hello" and the move extends to
+        // "hello wo"; the release click must not collapse it to "world".
+        cx.simulate_mouse_down(at(10.0), left, plain);
+        cx.simulate_mouse_up(at(10.0), left, plain);
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: at(10.0),
+            modifiers: plain,
+            button: left,
+            click_count: 2,
+            first_mouse: false,
+        });
+        cx.simulate_mouse_move(at(55.0), Some(left), plain);
+        let dragged = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(
+            dragged.0,
+            Some((0, 8)),
+            "the move extended the double-click word"
+        );
+        assert_eq!(dragged.1.as_deref(), Some("hello wo"));
+        cx.simulate_mouse_up(at(55.0), left, plain);
+        let released = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(
+            released, dragged,
+            "releasing a double-click drag keeps the extended selection"
+        );
+        // Triple-click the line then drag to x 55: the selection becomes
+        // anchor 0..8 and the release must keep it (not re-select the line
+        // or another word at the release point).
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: at(10.0),
+            modifiers: plain,
+            button: left,
+            click_count: 3,
+            first_mouse: false,
+        });
+        cx.simulate_mouse_move(at(55.0), Some(left), plain);
+        let triple_dragged = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(triple_dragged.0, Some((0, 8)));
+        cx.simulate_mouse_up(at(55.0), left, plain);
+        let triple_released = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(
+            triple_released, triple_dragged,
+            "releasing a triple-click drag keeps the dragged selection"
+        );
+        // Stationary double/triple-clicks still select the word / line.
+        let pos = at(10.0);
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: pos,
+            modifiers: plain,
+            button: left,
+            click_count: 2,
+            first_mouse: false,
+        });
+        cx.simulate_event(gpui::MouseUpEvent {
+            position: pos,
+            modifiers: plain,
+            button: left,
+            click_count: 2,
+        });
+        let dbl = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(dbl.0, Some((0, 5)));
+        assert_eq!(dbl.1.as_deref(), Some("hello"));
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: pos,
+            modifiers: plain,
+            button: left,
+            click_count: 3,
+            first_mouse: false,
+        });
+        cx.simulate_event(gpui::MouseUpEvent {
+            position: pos,
+            modifiers: plain,
+            button: left,
+            click_count: 3,
+        });
+        let trp = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(trp.0, Some((0, 11)));
+        assert_eq!(trp.1.as_deref(), Some("hello world"));
+        // Single-click drag is unchanged: press at x 10 (offset 1), drag to
+        // 55 (offset 8), release -> selection (1, 8).
+        cx.simulate_mouse_down(at(10.0), left, plain);
+        cx.simulate_mouse_move(at(55.0), Some(left), plain);
+        cx.simulate_mouse_up(at(55.0), left, plain);
+        let single_drag = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(single_drag.0, Some((1, 8)));
+        assert_eq!(single_drag.1.as_deref(), Some("ello wo"));
+    }
+
+    /// Review P1: the unfocused caption field is drawn with `.line_clamp(4)`
+    /// starting at display line 0. With more than four wrapped lines the
+    /// focus seed puts the cursor at the end (the focused window is the last
+    /// four lines), so the unfocused click must map row 0 through the
+    /// top-anchored window — not to line `total - 4` — for both the caret
+    /// placement and double-click word selection.
+    #[gpui::test]
+    async fn caption_text_unfocused_click_uses_the_top_of_the_clamped_multiline_field(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let text = "alpha beta\ngamma\ndelta\nepsilon\nzeta\neta\ntheta";
+        let (view, cx) = cx.add_window_view(|_window, cx| {
+            let mut ws = caption_workspace(vec![caption_block("b1", 1.0, 2.0, text)]);
+            ws.select_captions_core(vec!["b1".into()]);
+            ws.focus_handle = Some(cx.focus_handle());
+            ws
+        });
+        cx.run_until_parked();
+        let bounds = view.read_with(cx, |ws, _| {
+            *ws.ui
+                .caption_field_bounds
+                .lock()
+                .unwrap()
+                .get("caption-text-field")
+                .expect("the unfocused caption text field was painted")
+        });
+        let lines = text_input::wrapped_lines(
+            text,
+            inspector::CAPTION_TEXT_WRAP_WIDTH,
+            inspector::caption_char_width,
+        );
+        assert_eq!(lines.len(), 7, ">= 6 explicit newlines");
+        let origin_x = f32::from(bounds.origin.x)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_X;
+        let row0_y = f32::from(bounds.origin.y)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_Y
+            + inspector::CAPTION_TEXT_LINE_HEIGHT / 2.0;
+        let plain = gpui::Modifiers::default();
+        let left = gpui::MouseButton::Left;
+        cx.simulate_mouse_down(gpui::point(px(origin_x + 1.0), px(row0_y)), left, plain);
+        cx.simulate_mouse_up(gpui::point(px(origin_x + 1.0), px(row0_y)), left, plain);
+        let after = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.text_focus,
+                ws.ui.caption_text.text.clone(),
+                ws.ui.caption_text.cursor,
+            )
+        });
+        assert_eq!(after.0, TextFocus::CaptionText);
+        assert_eq!(after.1, text);
+        assert_eq!(
+            text_input::line_index_at(&lines, after.2),
+            Some(0),
+            "row 0 maps to display line 0, not line total - 4"
+        );
+        assert_eq!(
+            after.2, 0,
+            "the click near the start of row 0 is line 0's start"
+        );
+        // Double-click on row 0 in "beta" (stale unfocused frame: no redraw
+        // between the clicks) selects the word on line 0.
+        double_click_at(cx, origin_x + 43.0, row0_y, plain);
+        let word = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_text.selection(),
+                ws.ui.caption_text.selected_text().map(str::to_string),
+            )
+        });
+        assert_eq!(word.0, Some((6, 10)));
+        assert_eq!(word.1.as_deref(), Some("beta"));
+    }
+
+    /// Review P1 (pure core) + P2-2/P2-3: a fresh unfocused double-click
+    /// seeds the buffer at the end but still selects the word on row 0 of
+    /// the clamped box; stale-frame clicks outside the recorded bounds are
+    /// ignored; the focused click path selects words on its own window and
+    /// leaves single clicks alone.
+    #[test]
+    fn caption_text_focus_and_focused_click_cores_guard_bounds_and_geometry() {
+        let text = "alpha beta\ngamma\ndelta\nepsilon\nzeta\neta\ntheta";
+        let bounds = Bounds {
+            origin: gpui::point(px(1000.0), px(100.0)),
+            size: gpui::size(px(286.0), px(100.0)),
+        };
+        let click_y = 100.0
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_Y
+            + inspector::CAPTION_TEXT_LINE_HEIGHT / 2.0;
+        let click_x =
+            1000.0 + inspector::CAPTION_TEXT_BORDER + inspector::CAPTION_TEXT_PAD_X + 43.0;
+        // Fresh unfocused double-click on row 0: focus seeds the cursor at
+        // the end (7 lines), yet the word comes from the top window.
+        let mut ws = caption_workspace(vec![caption_block("b1", 1.0, 2.0, text)]);
+        ws.select_captions_core(vec!["b1".into()]);
+        ws.ui
+            .caption_field_bounds
+            .lock()
+            .unwrap()
+            .insert("caption-text-field", bounds);
+        assert!(ws.caption_text_focus_click_core(Some((click_x, click_y)), 2));
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        assert_eq!(ws.ui.caption_text.selection(), Some((6, 10)));
+        assert_eq!(ws.ui.caption_text.selected_text(), Some("beta"));
+
+        // Review P2-2: a stale-frame click outside the recorded bounds is
+        // ignored and leaves the selection alone.
+        assert!(!ws.caption_text_focus_click_core(Some((10.0, 10.0)), 2));
+        assert_eq!(ws.ui.caption_text.selection(), Some((6, 10)));
+        assert!(!ws.caption_text_focus_click_core(Some((10.0, 10.0)), 3));
+        assert_eq!(ws.ui.caption_text.selection(), Some((6, 10)));
+
+        // Review P2-3: the focused click path selects the word under the
+        // pointer's cell (here "world" in "hello world") and ignores a
+        // single click (that is the mouse-down handler's job).
+        ws.ui.caption_text.set_text("hello world");
+        ws.ui.caption_text.set_cursor(0);
+        let world_x =
+            1000.0 + inspector::CAPTION_TEXT_BORDER + inspector::CAPTION_TEXT_PAD_X + 44.0;
+        assert!(!ws.caption_text_focused_click_core(Some((world_x, click_y)), 1));
+        assert_eq!(ws.ui.caption_text.selection(), None);
+        assert!(ws.caption_text_focused_click_core(Some((world_x, click_y)), 2));
+        assert_eq!(ws.ui.caption_text.selected_text(), Some("world"));
+        // Out-of-bounds focused clicks are ignored too.
+        assert!(!ws.caption_text_focused_click_core(Some((10.0, 10.0)), 2));
+        assert_eq!(ws.ui.caption_text.selected_text(), Some("world"));
+    }
+
+    /// Review P2-1: leaving the caption text field commits and clears a
+    /// selection drag, and the auto-scroll tick refuses to move the caret
+    /// when the field is not focused (even if a drag state outlived focus).
+    #[test]
+    fn caption_text_autoscroll_stops_when_focus_leaves_and_clears_the_drag() {
+        let text = "l0\nl1\nl2\nl3\nl4\nl5\nl6";
+        let bounds = Bounds {
+            origin: gpui::point(px(1000.0), px(100.0)),
+            size: gpui::size(px(286.0), px(70.0)),
+        };
+        let x = 1000.0 + inspector::CAPTION_TEXT_BORDER + inspector::CAPTION_TEXT_PAD_X + 5.0;
+        let y = 100.0
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_Y
+            + inspector::CAPTION_TEXT_LINE_HEIGHT / 2.0;
+        let mut ws = two_captions();
+        ws.select_captions_core(vec!["b1".into()]);
+        ws.focus_caption_text_core();
+        ws.ui
+            .caption_field_bounds
+            .lock()
+            .unwrap()
+            .insert("caption-text-field", bounds);
+        ws.ui.caption_text.set_text(text);
+        ws.ui.caption_text.set_cursor(0);
+        assert!(ws.caption_text_down_core(x, y, false));
+        assert!(matches!(ws.drag, DragState::CaptionText { .. }));
+        assert!(ws.caption_text_drag_core(x, 100.0 + 80.0));
+        // Blurring (set_text_focus_core leaves CaptionText) clears the drag
+        // and the tick does nothing afterwards.
+        ws.set_text_focus_core(TextFocus::None);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert!(!matches!(ws.drag, DragState::CaptionText { .. }));
+        let after_blur = (ws.ui.caption_text.cursor, ws.ui.caption_text.anchor);
+        assert!(!ws.tick_caption_text_autoscroll());
+        assert_eq!(
+            (ws.ui.caption_text.cursor, ws.ui.caption_text.anchor),
+            after_blur
+        );
+        // Even if a drag state somehow outlived focus, the tick guard
+        // refuses to move the caret without the caption field focused.
+        ws.select_captions_core(vec!["b1".into()]);
+        ws.focus_caption_text_core();
+        ws.ui.caption_text.set_text(text);
+        ws.ui.caption_text.set_cursor(0);
+        assert!(ws.caption_text_down_core(x, y, false));
+        assert!(ws.caption_text_drag_core(x, 100.0 + 80.0));
+        ws.ui.text_focus = TextFocus::None;
+        let before = (ws.ui.caption_text.cursor, ws.ui.caption_text.anchor);
+        assert!(!ws.tick_caption_text_autoscroll());
+        assert_eq!(
+            (ws.ui.caption_text.cursor, ws.ui.caption_text.anchor),
+            before
+        );
+    }
+
+    /// Issue 44: dragging a caption text selection past the field's top or
+    /// bottom edge scrolls the 1–4 line visible window one display line per
+    /// 33 ms tick step while extending the selection; it stops at the first
+    /// and last lines and never leaves the text. Script mode is unaffected.
+    #[gpui::test]
+    async fn caption_text_drag_past_the_field_autoscrolls_the_visible_lines(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let long = (0..10)
+            .map(|index| format!("line{index}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let (view, cx) = caption_test_window(cx, |ws| {
+            ws.select_captions_core(vec!["b1".into()]);
+            ws.focus_caption_text_core();
+            ws.ui.caption_text.set_text(long.clone());
+            ws.ui.caption_text.set_cursor(0);
+        });
+        let text_len = long.len();
+        cx.run_until_parked();
+        let bounds = view.read_with(cx, |ws, _| {
+            *ws.ui
+                .caption_field_bounds
+                .lock()
+                .unwrap()
+                .get("caption-text-field")
+                .expect("the focused caption text field was painted")
+        });
+        let top = f32::from(bounds.origin.y);
+        let bottom = top + f32::from(bounds.size.height);
+        // Four visible lines: the field paints as a short 4-row box
+        // (72 pt model minus the 1 pt borders GPUI reports).
+        let height = f32::from(bounds.size.height);
+        assert!(
+            (60.0..80.0).contains(&height),
+            "the focused field shows four 15 pt lines: {height}"
+        );
+        let x = f32::from(bounds.origin.x)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_X
+            + 3.0 * 7.4;
+        let first_y = top
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_Y
+            + inspector::CAPTION_TEXT_LINE_HEIGHT / 2.0;
+        let plain = gpui::Modifiers::default();
+        let left = gpui::MouseButton::Left;
+        let line_state = |ws: &Workspace| {
+            let lines = text_input::wrapped_lines(
+                &ws.ui.caption_text.text,
+                inspector::CAPTION_TEXT_WRAP_WIDTH,
+                inspector::caption_char_width,
+            );
+            let lane = text_input::line_index_at(&lines, ws.ui.caption_text.cursor);
+            let window = text_input::visible_line_window(&lines, ws.ui.caption_text.cursor);
+            (
+                lane,
+                window,
+                ws.ui.caption_text.cursor,
+                ws.ui.caption_text.anchor,
+                lines.len(),
+            )
+        };
+        // Press on line 0 (offset 3, column 3), then drag below the field:
+        // the move clamps to the last visible line (line 3).
+        cx.simulate_mouse_down(gpui::point(px(x), px(first_y)), left, plain);
+        cx.simulate_mouse_move(gpui::point(px(x), px(bottom + 12.0)), Some(left), plain);
+        let moved = view.read_with(cx, |ws, _| line_state(ws));
+        assert_eq!(
+            moved.0,
+            Some(3),
+            "the drag hit clamps to the last visible line"
+        );
+        assert_eq!(
+            moved.1,
+            (1, 5),
+            "the cursor's line is inside the visible window"
+        );
+        assert_eq!(moved.3, Some(3), "the selection is anchored at the press");
+        // One tick step scrolls down a line: the cursor moves to line 4 and
+        // the visible window follows it (2..6).
+        let stepped = view.update(cx, |ws, _| ws.tick_caption_text_autoscroll());
+        assert!(stepped);
+        let after_step = view.read_with(cx, |ws, _| line_state(ws));
+        assert_eq!(after_step.0, Some(4));
+        assert_eq!(after_step.1, (2, 6), "the window scrolled down one line");
+        assert_eq!(after_step.3, Some(3), "the anchor stays at the press");
+        assert!(after_step.2 > moved.2);
+        // Keep ticking until the last line: the cursor stops on line 9 and
+        // the window rests at 6..10; further ticks do nothing.
+        for _ in 0..20 {
+            view.update(cx, |ws, _| {
+                let _ = ws.tick_caption_text_autoscroll();
+            });
+        }
+        let end = view.read_with(cx, |ws, _| line_state(ws));
+        assert_eq!(end.0, Some(9));
+        assert_eq!(end.1, (6, 10));
+        assert!(end.2 <= text_len, "the cursor never leaves the text");
+        assert!(!view.update(cx, |ws, _| ws.tick_caption_text_autoscroll()));
+        assert_eq!(view.read_with(cx, |ws, _| line_state(ws)), end);
+        // Dragging above the field clamps to the first visible line, then
+        // ticks scroll back up one line each.
+        cx.simulate_mouse_move(gpui::point(px(x), px(top - 12.0)), Some(left), plain);
+        let above = view.read_with(cx, |ws, _| line_state(ws));
+        assert_eq!(above.0, Some(6), "the hit clamps to the first visible line");
+        assert!(view.update(cx, |ws, _| ws.tick_caption_text_autoscroll()));
+        let scrolled_up = view.read_with(cx, |ws, _| line_state(ws));
+        assert_eq!(scrolled_up.0, Some(5));
+        assert_eq!(scrolled_up.1, (3, 7));
+        assert_eq!(scrolled_up.3, Some(3), "the anchor stays at the press");
+        // Releasing ends the drag; the selection stays.
+        cx.simulate_mouse_up(gpui::point(px(x), px(top - 12.0)), left, plain);
+        assert!(view.read_with(cx, |ws, _| matches!(ws.drag, DragState::None)));
+        assert!(
+            !view.update(cx, |ws, _| ws.tick_caption_text_autoscroll()),
+            "no auto-scroll after the drag ended"
+        );
+        // Script mode never auto-scrolls even with a drag-like state.
+        view.update(cx, |ws, _| {
+            ws.ui.script_mode = true;
+            ws.drag = DragState::CaptionText {
+                pointer: (x, bottom + 12.0),
+            };
+        });
+        assert!(!view.update(cx, |ws, _| ws.tick_caption_text_autoscroll()));
+    }
+
+    /// The 33 ms tick loop calls the caption text auto-scroll step.
+    #[test]
+    fn caption_text_autoscroll_is_wired_into_the_tick_loop() {
+        let source = include_str!("content.rs");
+        let start = source
+            .find("cx.background_executor()\n                    .timer(Duration::from_millis(33))")
+            .or_else(|| source.find(".timer(Duration::from_millis(33))"))
+            .expect("the 33 ms tick loop");
+        let tail = &source[start..];
+        let body = &tail[..tail.find(".detach()").expect("the tick loop's detach")];
+        assert!(body.contains("this.tick_caption_text_autoscroll();"));
+    }
+
+    /// Issue 44: the "N more tabs" width cache is keyed by (language, hidden
+    /// count): repeated lookups reuse the measured width, another count or
+    /// language measures again, and a failed measurement is not cached.
+    #[test]
+    fn tab_more_width_cache_keys_by_language_and_hidden_count() {
+        let cache: Mutex<HashMap<(i18n::Lang, usize), f32>> = Mutex::new(HashMap::new());
+        let chrome = TAB_MORE_PAD_X * 2.0 + TAB_MORE_GAP + TAB_MORE_CHEVRON;
+        let calls = std::cell::Cell::new(0u32);
+        let measure = |width: Option<f32>| {
+            calls.set(calls.get() + 1);
+            width
+        };
+        let en = i18n::Lang::En;
+        let first = tab_more_width_cached(&cache, en, 2, || measure(Some(30.0)));
+        assert_eq!(first, chrome + 30.0);
+        assert_eq!(calls.get(), 1);
+        let second = tab_more_width_cached(&cache, en, 2, || measure(Some(99.0)));
+        assert_eq!(second, first, "the cached width is reused");
+        assert_eq!(calls.get(), 1);
+        let other_count = tab_more_width_cached(&cache, en, 3, || measure(Some(36.0)));
+        assert_eq!(other_count, chrome + 36.0);
+        assert_eq!(calls.get(), 2);
+        let other_lang =
+            tab_more_width_cached(&cache, i18n::Lang::ZhHans, 2, || measure(Some(48.0)));
+        assert_eq!(other_lang, chrome + 48.0);
+        assert_eq!(calls.get(), 3);
+        // A failed measurement returns the fixed fallback and is retried.
+        let failed = tab_more_width_cached(&cache, en, 4, || measure(None));
+        assert_eq!(failed, TAB_MORE_WIDTH);
+        assert_eq!(calls.get(), 4);
+        let retried = tab_more_width_cached(&cache, en, 4, || measure(Some(40.0)));
+        assert_eq!(retried, chrome + 40.0);
+        assert_eq!(calls.get(), 5);
+    }
+
+    /// Issue 44: a repaint with the same tab count and language does not
+    /// re-shape the "N more tabs" label: the width comes from the cache.
+    #[gpui::test]
+    async fn tab_more_button_width_is_shaped_once_per_key_across_frames(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |ws| {
+            for index in 1..20u64 {
+                ws.tabs.push(TabSlot {
+                    id: index + 1,
+                    backend: Some(exit_probe(false)),
+                    ui: Some(UiState::new()),
+                    title: format!("Tab {index}"),
+                    dirty: false,
+                });
+            }
+        });
+        cx.run_until_parked();
+        let (first_paints, first_shapes, cache_len) = view.read_with(cx, |ws, _| {
+            (
+                TAB_STRIP_PAINTS.with(|count| count.get()),
+                TAB_MORE_SHAPES.with(|count| count.get()),
+                ws.ui.tab_more_widths.lock().unwrap().len(),
+            )
+        });
+        assert!(first_paints >= 1, "the first frame painted the tab strip");
+        assert!(
+            first_shapes >= 1,
+            "the first frame shaped the overflow label"
+        );
+        assert!(
+            cache_len >= 1,
+            "the shaped widths were stored per (language, hidden count)"
+        );
+        let cache: Vec<((i18n::Lang, usize), f32)> = view.read_with(cx, |ws, _| {
+            ws.ui
+                .tab_more_widths
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(key, width)| (*key, *width))
+                .collect()
+        });
+        let chrome = TAB_MORE_PAD_X * 2.0 + TAB_MORE_GAP + TAB_MORE_CHEVRON;
+        for ((lang, hidden), width) in cache {
+            assert_eq!(lang, i18n::current());
+            assert!(
+                hidden >= 1,
+                "only overflow counts with hidden tabs are asked for"
+            );
+            assert!(
+                width.is_finite() && width > chrome && width < TAB_MORE_WIDTH + 120.0,
+                "a shaped label plus chrome: {width} (hidden {hidden})"
+            );
+        }
+        // Force one more frame: the strip repaints, but no label is shaped.
+        view.update(cx, |_, cx| cx.notify());
+        cx.update(|window, cx| {
+            let clear = window.draw(cx);
+            clear.clear(cx);
+        });
+        let (second_paints, second_shapes) = view.read_with(cx, |_, _| {
+            (
+                TAB_STRIP_PAINTS.with(|count| count.get()),
+                TAB_MORE_SHAPES.with(|count| count.get()),
+            )
+        });
+        assert!(
+            second_paints > first_paints,
+            "the second frame repainted the tab strip"
+        );
+        assert_eq!(
+            second_shapes, first_shapes,
+            "the cached widths skip shape_text on the next frame"
         );
     }
 }
