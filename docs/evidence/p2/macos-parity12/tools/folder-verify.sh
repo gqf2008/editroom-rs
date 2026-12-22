@@ -28,6 +28,17 @@ pass() { PASS_N=$((PASS_N+1)); say "PASS $*"; }
 fail() { FAIL_N=$((FAIL_N+1)); say "FAIL $*"; }
 jq1() { qp "$ROOM" "$1"; }
 names() { jq1 "sorted([a['name'] for a in d['assets']])"; }
+list_eq() { # list_eq "<got python list repr>" "<expected python list repr>"
+  python3 - "$1" "$2" <<'PY'
+import ast, sys
+try:
+    a = ast.literal_eval(sys.argv[1])
+    b = ast.literal_eval(sys.argv[2])
+except Exception:
+    sys.exit(1)
+sys.exit(0 if sorted(a) == sorted(b) else 1)
+PY
+}
 reset_broll() { rm -rf "$BROLL"; mkdir -p "$FIX"; cp -R "$ORIG" "$BROLL"; }
 act_sync() { # switch focus to another app then bring ours back frontmost:
   # window deactivation/activation fires observe_window_activation ->
@@ -36,11 +47,13 @@ act_sync() { # switch focus to another app then bring ours back frontmost:
   local other
   other=$(pgrep -x tty7-app | head -1)
   [ -z "$other" ] && other=$(pgrep -x Feishu | head -1)
+  say "act_sync: other=${other:-none} front_before=$(front_id) app=$APP_PID"
   if [ -n "$other" ]; then
     osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $other) to true" >/dev/null 2>&1
     sleep 0.5
   fi
   raise_app || return 1
+  say "act_sync: other=${other:-none} front_after=$(front_id) app=$APP_PID"
   sleep 2.5
 }
 launch_room() { # launch_room <tag> <room-src>
@@ -66,9 +79,11 @@ if launch_room f1 "$FIX/folder-base.room"; then
   save
   n=$(names)
   say "assets after reload: $n"
-  case "$n" in *"'new'"*) pass "F1 reload added new.mp4";; *) fail "F1 reload added new.mp4 => $n";; esac
-  case "$n" in *"'b'"*) fail "F1 reload dropped deleted b.mp4 => $n";; *) pass "F1 reload dropped deleted b.mp4";; esac
-  case "$n" in *"'a'"*"'c'"*) pass "F1 reload kept a and Drone/c";; *) fail "F1 reload kept a and Drone/c => $n";; esac
+  if list_eq "$n" "['a', 'c', 'new']"; then
+    pass "F1 reload assets == ['a','c','new'] (new added, b dropped, a/c kept)"
+  else
+    fail "F1 reload assets == ['a','c','new'] => $n"
+  fi
   click 60 170
   sleep 0.5
   shot f1-03-folder-open
@@ -124,7 +139,12 @@ if launch_room f2 "$NOBM"; then
   say "folder path after locate: $fp"
   say "asset paths after locate: $paths"
   case "$fp" in *"/moved/broll2") pass "F2 banner Locate relinked the folder ($fp)";; *) fail "F2 banner Locate relinked the folder => $fp";; esac
-  case "$paths" in *"/moved/broll2/a.mp4"*) pass "F2 located assets moved with the folder";; *) fail "F2 located assets moved with the folder => $paths";; esac
+  EXP2="['/volumes/dataext/tmp/macos-parity12/moved/broll2/Drone/c.wav', '/volumes/dataext/tmp/macos-parity12/moved/broll2/a.mp4', '/volumes/dataext/tmp/macos-parity12/moved/broll2/b.mp4']"
+  if list_eq "$paths" "$EXP2"; then
+    pass "F2 located asset paths migrated exactly to moved/broll2"
+  else
+    fail "F2 located asset paths migrated exactly to moved/broll2 => $paths"
+  fi
   stop
 else fail "F2 launch/wake failed"; fi
 
@@ -149,8 +169,16 @@ if launch_room f2b "$NOBM"; then
   shot f2b-04-located
   save
   fp=$(jq1 "d['folders'][0]['path']")
+  paths=$(jq1 "sorted([a['path'] for a in d['assets']])")
   say "folder path after menu locate: $fp"
+  say "asset paths after menu locate: $paths"
   case "$fp" in *"/moved/broll3") pass "F2b context-menu Locate relinked the folder ($fp)";; *) fail "F2b context-menu Locate relinked the folder => $fp";; esac
+  EXP3="['/volumes/dataext/tmp/macos-parity12/moved/broll3/Drone/c.wav', '/volumes/dataext/tmp/macos-parity12/moved/broll3/a.mp4', '/volumes/dataext/tmp/macos-parity12/moved/broll3/b.mp4']"
+  if list_eq "$paths" "$EXP3"; then
+    pass "F2b located asset paths migrated exactly to moved/broll3"
+  else
+    fail "F2b located asset paths migrated exactly to moved/broll3 => $paths"
+  fi
   stop
 else fail "F2b launch/wake failed"; fi
 
@@ -165,9 +193,11 @@ if launch_room f3 "$FIX/folder-base.room"; then
   save
   n=$(names)
   say "assets after activation sync: $n"
-  case "$n" in *"'d'"*) pass "F3 activation sync added d.mp4";; *) fail "F3 activation sync added d.mp4 => $n";; esac
-  case "$n" in *"'b'"*) fail "F3 activation sync dropped deleted b.mp4 => $n";; *) pass "F3 activation sync dropped deleted b.mp4";; esac
-  case "$n" in *"'a'"*"'c'"*) pass "F3 activation sync kept a and Drone/c";; *) fail "F3 activation sync kept a and Drone/c => $n";; esac
+  if list_eq "$n" "['a', 'c', 'd']"; then
+    pass "F3 activation sync assets == ['a','c','d'] (d added, b dropped, a/c kept)"
+  else
+    fail "F3 activation sync assets == ['a','c','d'] => $n"
+  fi
   stop
 else fail "F3 launch/wake failed"; fi
 

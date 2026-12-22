@@ -11,8 +11,9 @@ REPO=/Volumes/DataExt/GitHub/editroom-rs
 # Evidence directory (works from the main checkout or a worktree).
 EV="$(cd "$(dirname "$0")/.." && pwd)"
 T=${MOUSE11_TMP:-/Volumes/DataExt/tmp/macos-parity12}
-# The evidence-enabled gate build of main e525f7e (used so this task does not
-# run a workspace compile concurrently with the unlocked11 measurement).
+# The main gate build (evidence feature) in the repo target dir: mtime
+# 2026-12-21 20:00, built from main after merge 99b29b1 and before/at the
+# docs-only commits up to 507fac0 (code equivalent to main 507fac0).
 APP="${APP:-/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app}"
 WINCTL="$T/bin/winctl"
 SETTINGS="$T/fixture/parity12.settings.json"

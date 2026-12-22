@@ -129,7 +129,7 @@ for attempt in 1 2 3; do
   stop
   ok=$(python3 -c "print($d > 1.0 and abs($t-2.0)<1e-6)")
   if [ "$ok" = "True" ]; then
-    pass "10a marker flag click opens panel + seeks (inspector diff=$d) [attempt $attempt]"
+    pass "10a marker flag click opens panel (inspector diff=$d) [attempt $attempt]"
     pass "10b marker drag by name -> time $t [attempt $attempt]"
     break
   fi
