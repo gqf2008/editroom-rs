@@ -2,6 +2,55 @@
 
 > 重大决策留痕：背景、选项、结论、理由。按时间倒序。Owner 的硬约束优先于这里的任何一条。
 
+## D-020 · 2026-12-22 · macOS 外部终止用运行时 `applicationShouldTerminate:` 钩子接入未保存面板（issue 26）
+
+- **背景**：应用内的红按钮、⌘Q、Quit 菜单与未保存面板已走 `plan_exit` / `UnsavedFlow` / `perform_exit`（issue 24/27），
+  但 GPUI 0.3.0 的 macOS 平台 delegate（`GPUIApplicationDelegate`，`gpui_platform_macos-0.3.0/src/platform.rs:60-161`
+  用 `ClassBuilder` 注册，`:556` `setDelegate:`）实现了 `applicationWillFinishLaunching:` / `applicationDidFinishLaunching:` /
+  `applicationShouldHandleReopen:hasVisibleWindows:` / `applicationWillTerminate:` / `applicationDockMenu:` /
+  `application:openURLs:` 与菜单 selector，**没有实现 `applicationShouldTerminate:`**：AppKit 按默认直接终止进程，
+  Dock Quit、注销/关机、别的进程调 `NSRunningApplication.terminate()` 或 `NSApp terminate:` 都绕过未保存面板。
+- **选项**：
+  (a) 不做，记录上游限制（维持 issue 26 原状）；
+  (b) 在 `editroom-platform`（允许 unsafe 的平台小 crate）用 Objective-C runtime 给 `NSApp.delegate` 的**实际类**
+  （`object_getClass` → 如 `GPUIApplicationDelegate`）运行时 `class_addMethod` 补 `applicationShouldTerminate:`，
+  delegate 对象、ivar 与其它方法都不动，app 注册一个主线程 handler 决定 Allow/Defer/Cancel；
+  (c) 用 proxy delegate 替换 `NSApp.delegate`，用 `forwardingTargetForSelector:` 转发其它 delegate 消息；
+  (d) fork / 私有 patch GPUI。
+- **结论**：(b)。
+- **理由**：
+  - (b) 只补缺失的 selector，保留 GPUI delegate 的身份、ivar 与全部既有 delegate 行为（Dock menu、openURLs、reopen、菜单）；
+    安装幂等（只装一次，重复安装返回 `AlreadyInstalled`），delegate 类已实现该 selector 时（上游修复或其它钩子）
+    原样返回 `UpstreamPresent` 不覆盖，拿不到 delegate 时返回 `Unavailable` 并记 stderr 警告，不影响启动。
+  - (c) 要自行保证 `respondsToSelector:`、`forwardingTargetForSelector:` 和所有 delegate 消息（含 AppKit 新方法）的转发正确，
+    还要替换 GPUI 依赖的 delegate 身份；风险大于收益。
+  - (d) 违反「不 fork/私有 patch GPUI」的约束；(a) 留着用户可感知的数据丢失路径。
+  - 类型编码：`NSApplicationTerminateReply` 是 `NSUInteger`，64 位 `Q`；方法编码 `Q@:@`（真窗口已验证被 AppKit 调用）。
+- **与退出流程的对接**：
+  - 启动时 `main.rs` 以 `App::to_async()` 注册 handler 并安装钩子；`applicationShouldTerminate:` 回调里：
+    状态机有一发性的「自家已批准退出」标志（`quit_app` → `cx.quit()` → `NSApp terminate:` 时直接 `NSTerminateNow`，
+    不再问第二次）；有 `NSTerminateLater` 待回复时再来的请求返回 `NSTerminateCancel`（不覆盖待回复状态、不重入）；
+    没有 handler 或非 macOS 时 `NSTerminateNow`。
+  - 无脏标签：handler 返回 `Allow` → `NSTerminateNow`，即时退出。
+  - 有脏标签：handler 调 `Workspace::begin_external_termination` → 复用 `request_exit_core(PendingAction::QuitApp)`
+    （`plan_exit` 跨全部标签选标签；替换已打开的提示，因为退出是最后一次请求）→ 返回 `Defer` → `NSTerminateLater`，
+    同一 Save / Discard / Cancel 面板显示，进程保持。
+  - 面板 Cancel / Escape / 提示被其它请求替换 / 标签切换 / Save As 取消等导致流程被丢弃：回答
+    `replyToApplicationShouldTerminate:NO`（`cancel_unsaved_confirmation` + `render` 里的 `reconcile_external_termination`
+    安全网：AppKit 只欠一次 reply，绝不悬挂 `NSTerminateLater`）；Save（多标签逐个问完）或 Discard 批准退出后：
+    `quit_after_external_termination` 打 `--stats`、关 backend，再用 `cx.spawn` 在下一拍前台任务里回
+    `replyToApplicationShouldTerminate:YES`（不在 GPUI update 内触发 AppKit 的 `applicationWillTerminate:`，
+    也不调用 `cx.quit()`，避免二次询问/递归）。
+  - handler 抛 panic 时被 `catch_unwind` 兜住 → 返回 `Cancel`（不放行也不欠 reply）。
+- **风险**：依赖 GPUI 固定版本 0.3.0 的 delegate 形态（类名不硬编码，但依赖 `NSApp.delegate` 在 `Application::run`
+  启动闭包前已 `setDelegate:`）；升级 GPUI 必须复核——若上游实现了 `applicationShouldTerminate:`，钩子返回
+  `UpstreamPresent` 并让位；若 delegate 时序变化，安装返回 `Unavailable` 并记警告，退化为 issue 26 的原状。
+  编码 `Q@:@` 只适用于 64 位 macOS（本仓 macOS 目标均为 arm64/x86_64）。钩子只在主线程安装/调用/回复。
+- **验证**：真窗口（2026-12-22 解锁会话）：外部 `NSRunningApplication.terminate()` 干净工程 rc 0 无面板；脏工程进程保持 +
+  面板出现（中心亮度 59.29→48.83），鼠标点 Cancel 留窗且截图与之前逐字节相同，再次外部终止 + ⌘D Discard 退出 rc 0 且文件 sha 不变；
+  外部终止 + Enter Save 写盘（assets 1→2、clips 2→4）后退出 rc 0；⌘Q（Discard/Save/Escape）、红按钮、Quit 菜单回归 PASS。
+  证据 `docs/evidence/p2/appquit14/REPORT.md`。单测：`editroom-platform` 状态机 8 条 + `editroom-app` 外部终止 5 条。
+
 ## D-019 · 2026-12-21 · `Editor::open` 要求绝对路径（issue 41）
 
 - **背景**：`Editor::open` 用 `std::path::absolute(path)` 解析参数，相对路径因此按**进程 cwd** 解析——Finder 启动应用时 cwd 常为 `/`，

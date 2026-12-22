@@ -1,0 +1,3 @@
+editroom-app: opening /Volumes/DataExt/tmp/appquit14/runs/t4b.room
+editroom-app: macOS external termination hook installed (applicationShouldTerminate:)
+2026-12-22 16:35:08.167 editroom-app[26560:150577488] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
