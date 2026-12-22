@@ -1,0 +1,89 @@
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui13/crates/editroom-app)
+    Finished `test` profile [optimized + debuginfo] target(s) in 24.23s
+     Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba/debug/build/editroom-app/3e4ff4b9f1910bc5/out/editroom_app-3e4ff4b9f1910bc5)
+
+running 12 tests
+test content::tests::caption_text_autoscroll_is_wired_into_the_tick_loop ... ok
+test inspector::tests::caption_text_char_and_word_hit_pick_the_character_cell_under_the_pointer ... ok
+test inspector::tests::caption_text_hit_maps_clicks_through_wrap_scroll_and_utf8 ... ok
+test content::tests::caption_text_field_cursor_selection_clipboard_and_newlines ... ok
+test content::tests::caption_text_typing_is_live_commits_on_enter_and_rolls_back_on_escape ... ok
+test content::tests::caption_text_edit_and_style_edits_stay_separate_undo_steps ... ok
+test content::tests::caption_text_focus_click_core_handles_stale_frames_and_script_mode ... FAILED
+test content::tests::caption_text_unfocused_click_focuses_and_places_the_cursor_at_the_click ... FAILED
+test content::tests::caption_text_drag_past_the_field_autoscrolls_the_visible_lines ... FAILED
+test content::tests::caption_text_script_mode_click_only_focuses_at_the_end ... ok
+test content::tests::caption_text_double_click_selects_words_and_triple_click_selects_the_line ... FAILED
+test content::tests::caption_text_field_mouse_click_drag_and_shift_click_selects ... ok
+
+failures:
+
+---- content::tests::caption_text_focus_click_core_handles_stale_frames_and_script_mode stdout ----
+
+thread 'content::tests::caption_text_focus_click_core_handles_stale_frames_and_script_mode' (149977965) panicked at crates/editroom-app/src/content.rs:18616:9:
+assertion `left == right` failed
+  left: None
+ right: Some("world")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- content::tests::caption_text_unfocused_click_focuses_and_places_the_cursor_at_the_click stdout ----
+
+thread 'content::tests::caption_text_unfocused_click_focuses_and_places_the_cursor_at_the_click' (149977968) panicked at crates/editroom-app/src/content.rs:18555:9:
+assertion `left == right` failed: the click places the cursor after hello, not at the end
+  left: 11
+ right: 5
+
+---- content::tests::caption_text_drag_past_the_field_autoscrolls_the_visible_lines stdout ----
+
+thread 'content::tests::caption_text_drag_past_the_field_autoscrolls_the_visible_lines' (149977961) panicked at crates/editroom-app/src/content.rs:18754:9:
+assertion failed: stepped
+
+---- content::tests::caption_text_double_click_selects_words_and_triple_click_selects_the_line stdout ----
+
+thread 'content::tests::caption_text_double_click_selects_words_and_triple_click_selects_the_line' (149977960) panicked at crates/editroom-app/src/content.rs:18470:9:
+assertion `left == right` failed
+  left: 6
+ right: 11
+
+
+failures:
+    content::tests::caption_text_double_click_selects_words_and_triple_click_selects_the_line
+    content::tests::caption_text_drag_past_the_field_autoscrolls_the_visible_lines
+    content::tests::caption_text_focus_click_core_handles_stale_frames_and_script_mode
+    content::tests::caption_text_unfocused_click_focuses_and_places_the_cursor_at_the_click
+
+test result: FAILED. 8 passed; 4 failed; 0 ignored; 0 measured; 311 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p editroom-app --bin editroom-app`
+caption_text_EXIT=101
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.79s
+     Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba/debug/build/editroom-app/3e4ff4b9f1910bc5/out/editroom_app-3e4ff4b9f1910bc5)
+
+running 2 tests
+test content::tests::tab_more_width_cache_keys_by_language_and_hidden_count ... FAILED
+test content::tests::tab_more_button_width_is_shaped_once_per_key_across_frames ... FAILED
+
+failures:
+
+---- content::tests::tab_more_width_cache_keys_by_language_and_hidden_count stdout ----
+
+thread 'content::tests::tab_more_width_cache_keys_by_language_and_hidden_count' (149978084) panicked at crates/editroom-app/src/content.rs:18830:9:
+assertion `left == right` failed: the cached width is reused
+  left: 131.5
+ right: 62.5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- content::tests::tab_more_button_width_is_shaped_once_per_key_across_frames stdout ----
+
+thread 'content::tests::tab_more_button_width_is_shaped_once_per_key_across_frames' (149978083) panicked at crates/editroom-app/src/content.rs:18879:9:
+the shaped widths were stored per (language, hidden count)
+
+
+failures:
+    content::tests::tab_more_button_width_is_shaped_once_per_key_across_frames
+    content::tests::tab_more_width_cache_keys_by_language_and_hidden_count
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 321 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p editroom-app --bin editroom-app`
+tab_more_EXIT=101

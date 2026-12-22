@@ -1,0 +1,31 @@
+issue 44 / 43 UI 低优先项 (team/ui13) evidence provenance
+date: 2026-12-22 13:51:54 +0800
+worktree: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui13
+branch: team/ui13
+base HEAD: e9870b10d66837b97d1052ee2c7651f4cbd3394e
+code state when gates/E2E ran: base HEAD + this branch's working-tree changes (4 crates/editroom-app/src files,
+docs/E2E.md, docs/api/PUBLIC-API.md, docs/issues/README.md; 7 tracked files + 1 issue row file counted as 8 uncommitted by gates.sh before evidence)
+toolchain: rustc 1.100.0 (0ef1bc386 2026-11-09) / cargo 1.100.0
+machine: Darwin 27.2.0 arm64 Apple M4
+CARGO_TARGET_DIR: /Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba
+tracked changes outside docs/evidence/p2/ui13 during gates: 8 (working tree; see gates/summary.txt header)
+E2E header: git HEAD e9870b1..., tracked changes outside docs/evidence/p2/ui13: 7, lock state: unlocked
+
+logs (all run with CARGO_JOBS=3 on the code state above):
+  gates/summary.txt   LOG_DIR=docs/evidence/p2/ui13/gates CARGO_JOBS=3 scripts/gates.sh -> GATES GREEN (exit 0)
+  gates/build.log            cargo build --workspace -j 3                                        exit=0
+  gates/test.log             cargo test --workspace -j 3                                         exit=0  (78 suites: 1465 passed / 0 failed / 10 ignored)
+  gates/clippy.log           cargo clippy --workspace --all-targets -j 3 -- -D warnings          exit=0
+  gates/fmt.log              cargo fmt --all -- --check                                          exit=0
+  gates/build-evidence.log   cargo build -p editroom-app --features evidence -j 3                exit=0
+  gates/clippy-evidence.log  cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings  exit=0
+  gates/api-snapshot.log     scripts/api-snapshot.sh --check                                     exit=0
+  gates/dup-ledger.log       scripts/dup-ledger.py --check                                       exit=0
+  gates/dup-selftest.log     scripts/dup-ledger.py --selftest                                    exit=0
+  gates/smoke.log            CARGO_JOBS=3 scripts/smoke.sh (temporary .media symlink, removed)   exit=0
+  e2e.log                    CARGO_JOBS=3 E2E_OUT_DIR=docs/evidence/p2/ui13 bash scripts/e2e-captions-ui.sh -> PASS 13 shots (en/zh-Hans/ja exit 0, stdout 0 bytes)
+  red-green/red.log          temporary reverse-edit run (6 new tests failing), then restored to final code
+  red-green/green.log        same tests on final code (captions: 12 passed; tab_more: 2 passed)
+
+shots (docs/evidence/p2/ui13/shots/, 13 PNG; sha256 in e2e.log):
+  01_caption_selected_en.png ... 13_caption_section_folded_en.png
