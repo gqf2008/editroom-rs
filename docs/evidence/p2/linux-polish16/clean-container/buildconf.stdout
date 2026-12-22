@@ -1,0 +1,19 @@
+
+  configuration:
+    --prefix=/opt/ffmpeg-cli
+    --disable-gpl
+    --disable-nonfree
+    --disable-version3
+    --disable-static
+    --enable-shared
+    --disable-doc
+    --disable-htmlpages
+    --disable-manpages
+    --disable-podpages
+    --disable-txtpages
+    --enable-ffmpeg
+    --enable-ffprobe
+    --enable-libopenh264
+    --extra-ldflags='-Wl,-rpath,/opt/ffmpeg-cli/lib'
+
+Exiting with exit code 0

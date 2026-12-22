@@ -1,0 +1,270 @@
+package-linux: building editroom-app release (jobs=3, target=/Volumes/DataExt/tmp/editroom-release-linux15/vm/target)
+   Compiling yeslogic-fontconfig-sys v6.0.2
+   Compiling editroom-project v0.1.0 (/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-project)
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-media)
+   Compiling zed-font-kit v0.3.0
+   Compiling editroom-audio v0.1.0 (/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-audio)
+   Compiling editroom-export v0.1.0 (/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-export)
+   Compiling gpui_renderer_wgpu v0.3.0
+   Compiling editroom-render v0.1.0 (/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-render)
+   Compiling editroom-settings v0.1.0 (/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-settings)
+   Compiling editroom-analysis v0.1.0 (/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-analysis)
+   Compiling gpui_platform_linux v0.3.0
+   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-editor)
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-app)
+   Compiling gpui_platform v0.3.0
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-magic)
+   Compiling editroom-platform v0.1.0 (/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-platform)
+warning: enum `TerminationReply` is never used
+  --> crates/editroom-platform/src/termination.rs:63:6
+   |
+63 | enum TerminationReply {
+   |      ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: enum `TerminationStart` is never used
+  --> crates/editroom-platform/src/termination.rs:71:6
+   |
+71 | enum TerminationStart {
+   |      ^^^^^^^^^^^^^^^^
+
+warning: fields `pending` and `asking` are never read
+  --> crates/editroom-platform/src/termination.rs:89:5
+   |
+87 | struct TerminationState {
+   |        ---------------- fields in this struct
+88 |     self_quit: bool,
+89 |     pending: bool,
+   |     ^^^^^^^
+90 |     asking: bool,
+   |     ^^^^^^
+   |
+   = note: `TerminationState` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: methods `begin`, `decided`, and `reply` are never used
+   --> crates/editroom-platform/src/termination.rs:100:8
+    |
+ 93 | impl TerminationState {
+    | --------------------- methods in this implementation
+...
+100 |     fn begin(&mut self, has_handler: bool) -> TerminationStart {
+    |        ^^^^^
+...
+115 |     fn decided(&mut self, decision: TerminationDecision) -> TerminationReply {
+    |        ^^^^^^^
+...
+130 |     fn reply(&mut self) -> bool {
+    |        ^^^^^
+
+warning: function `run_handler` is never used
+   --> crates/editroom-platform/src/termination.rs:143:4
+    |
+143 | fn run_handler(handler: &dyn Fn() -> TerminationDecision) -> TerminationDecision {
+    |    ^^^^^^^^^^^
+
+warning: fields `handler` and `installed` are never read
+   --> crates/editroom-platform/src/termination.rs:157:5
+    |
+155 | struct HookState {
+    |        --------- fields in this struct
+156 |     state: TerminationState,
+157 |     handler: Option<Rc<dyn Fn() -> TerminationDecision>>,
+    |     ^^^^^^^
+158 |     installed: bool,
+    |     ^^^^^^^^^
+
+warning: `editroom-platform` (lib) generated 6 warnings
+warning: methods `begin_external_termination_core` and `begin_external_termination` are never used
+    --> crates/editroom-app/src/content.rs:3646:19
+     |
+ 480 | impl Workspace {
+     | -------------- methods in this implementation
+...
+3646 |     pub(crate) fn begin_external_termination_core(&mut self) -> bool {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+3667 |     pub(crate) fn begin_external_termination(&mut self, cx: &mut Context<Self>) -> bool {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `editroom-app` (bin "editroom-app") generated 1 warning
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 09s
+package-linux: stripped editroom-app copy: bytes 314366152 -> 54743192; sha256 c5b9adf7bf5defe1a718abddf039ff26c7fa6b0a76b9f26d154210a3b4f27216 -> 35bf33b0f29089996a16ec139feda8f849ab5348ee3f5a54131b97217c2c56ae
+package-linux: bundled ffmpeg CLI from /opt/ffmpeg-cli/bin (LGPL, OpenH264)
+package-linux: bundled libxcb.so.1 <- /lib/aarch64-linux-gnu/libxcb.so.1 (editroom-app)
+package-linux: bundled libfreetype.so.6 <- /lib/aarch64-linux-gnu/libfreetype.so.6 (editroom-app)
+package-linux: bundled libxkbcommon.so.0 <- /lib/aarch64-linux-gnu/libxkbcommon.so.0 (editroom-app)
+package-linux: bundled libxkbcommon-x11.so.0 <- /lib/aarch64-linux-gnu/libxkbcommon-x11.so.0 (editroom-app)
+package-linux: bundled libasound.so.2 <- /lib/aarch64-linux-gnu/libasound.so.2 (editroom-app)
+package-linux: bundled libavutil.so.60 <- /opt/ffmpeg-cli/lib/libavutil.so.60 (editroom-app)
+package-linux: bundled libavformat.so.62 <- /opt/ffmpeg-cli/lib/libavformat.so.62 (editroom-app)
+package-linux: bundled libswscale.so.9 <- /opt/ffmpeg-cli/lib/libswscale.so.9 (editroom-app)
+package-linux: bundled libswresample.so.6 <- /opt/ffmpeg-cli/lib/libswresample.so.6 (editroom-app)
+package-linux: bundled libavcodec.so.62 <- /opt/ffmpeg-cli/lib/libavcodec.so.62 (editroom-app)
+package-linux: bundled libXau.so.6 <- /lib/aarch64-linux-gnu/libXau.so.6 (editroom-app)
+package-linux: bundled libXdmcp.so.6 <- /lib/aarch64-linux-gnu/libXdmcp.so.6 (editroom-app)
+package-linux: bundled libz.so.1 <- /lib/aarch64-linux-gnu/libz.so.1 (editroom-app)
+package-linux: bundled libbz2.so.1.0 <- /lib/aarch64-linux-gnu/libbz2.so.1.0 (editroom-app)
+package-linux: bundled libpng16.so.16 <- /lib/aarch64-linux-gnu/libpng16.so.16 (editroom-app)
+package-linux: bundled libbrotlidec.so.1 <- /lib/aarch64-linux-gnu/libbrotlidec.so.1 (editroom-app)
+package-linux: bundled libxcb-xkb.so.1 <- /lib/aarch64-linux-gnu/libxcb-xkb.so.1 (editroom-app)
+package-linux: bundled libbsd.so.0 <- /lib/aarch64-linux-gnu/libbsd.so.0 (editroom-app)
+package-linux: bundled libbrotlicommon.so.1 <- /lib/aarch64-linux-gnu/libbrotlicommon.so.1 (editroom-app)
+package-linux: bundled libmd.so.0 <- /lib/aarch64-linux-gnu/libmd.so.0 (editroom-app)
+package-linux: bundled libavdevice.so.62 <- /opt/ffmpeg-cli/lib/libavdevice.so.62 (ffmpeg)
+package-linux: bundled libavfilter.so.11 <- /opt/ffmpeg-cli/lib/libavfilter.so.11 (ffmpeg)
+package-linux: bundled libopenh264.so.7 <- /lib/aarch64-linux-gnu/libopenh264.so.7 (ffmpeg)
+package-linux: patched RUNPATH usr/bin/ffmpeg -> $ORIGIN/../lib
+package-linux: patched RUNPATH usr/bin/ffprobe -> $ORIGIN/../lib
+package-linux: collected 15 third-party copyright files (index: third-party/INDEX.txt)
+package-linux: licenses verified (9 files in usr/share/licenses/editroom)
+package-linux: appdir /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir
+package-linux: tar    /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz (34293614 bytes)
+package-linux: appimagetool /Volumes/DataExt/tmp/editroom-release-linux15/appimagetool/appimagetool-aarch64.AppImage (sha256 c9d058310a4e04b9fbbd81340fff2b5fb44943a630b31881e321719f271bd41a)
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/.DirIcon
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/AppRun
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/appimagetool.desktop
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/appimagetool.svg
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/bin
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/bin/AppRun
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/bin/appimagetool
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/bin/desktop-file-validate
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/bin/zsyncmake
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/appimagekit
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/appimagekit/mksquashfs
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libasprintf.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libasprintf.so.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libasprintf.so.0.0.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libcairo-gobject.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libcairo-gobject.so.2
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libcairo-gobject.so.2.11600.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libcairo-script-interpreter.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libcairo-script-interpreter.so.2
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libcairo-script-interpreter.so.2.11600.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libcairo.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libcairo.so.2
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libcairo.so.2.11600.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libffi.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libffi.so.6
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libffi.so.6.0.4
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libfontconfig.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libfontconfig.so.1
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libfontconfig.so.1.12.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libfreetype.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libfreetype.so.6
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libfreetype.so.6.16.1
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libfuse.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libfuse.so.2
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libfuse.so.2.9.7
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgettextlib-0.19.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgettextlib.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgettextpo.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgettextpo.so.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgettextpo.so.0.5.2
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgettextsrc-0.19.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgettextsrc.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgio-2.0.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgio-2.0.so.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgio-2.0.so.0.4400.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libglib-2.0.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libglib-2.0.so.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libglib-2.0.so.0.4400.0
+/tmp/appimage_extracted_f53appimagetool, continuous build (commit effcebc), build 2084 built on 2019-05-01 21:02:02 UTC
+WARNING: appstreamcli command is missing, please install it if you want to use AppStream metadata
+WARNING: gpg2 or gpg command is missing, please install it if you want to create digital signatures
+Using architecture aarch64
+Deleting pre-existing .DirIcon
+Creating .DirIcon symlink based on information from desktop file
+WARNING: AppStream upstream metadata is missing, please consider creating it
+         in usr/share/metainfo/editroom-app.appdata.xml
+         Please see https://www.freedesktop.org/software/appstream/docs/chap-Quickstart.html#sect-Quickstart-DesktopApps
+         for more information or use the generator at http://output.jsbin.com/qoqukof.
+Generating squashfs...
+Parallel mksquashfs: Using 4 processors
+Creating 4.0 filesystem on /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppImage, block size 131072.
+[===============================================================\] 705/705 100%
+
+Exportable Squashfs 4.0 filesystem, gzip compressed, data block size 131072
+	compressed data, compressed metadata, compressed fragments, compressed xattrs
+	duplicates are removed
+Filesystem size 33764.58 Kbytes (32.97 Mbytes)
+	39.93% of uncompressed filesystem size (84567.76 Kbytes)
+Inode table size 2803 bytes (2.74 Kbytes)
+	52.47% of uncompressed inode table size (5342 bytes)
+Directory table size 928 bytes (0.91 Kbytes)
+	48.06% of uncompressed directory table size (1931 bytes)
+Number of duplicate files found 4
+Number of inodes 82
+Number of files 54
+Number of fragments 2
+Number of symbolic links  1
+Number of device nodes 0
+Number of fifo nodes 0
+Number of socket nodes 0
+Number of directories 27
+Number of ids (unique uids + gids) 1
+Number of uids 1
+	root (0)
+Number of gids 1
+	root (0)
+Embedding ELF...
+Marking the AppImage as executable...
+Embedding MD5 digest
+Success
+
+Please consider submitting your AppImage to AppImageHub, the crowd-sourced
+central directory of available AppImages, by opening a pull request
+at https://github.com/AppImage/appimage.github.io
+/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir should be packaged as /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppImage
+b64143afac47d618a81249b4d6b0a/usr/lib/libgmodule-2.0.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgmodule-2.0.so.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgmodule-2.0.so.0.4400.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgobject-2.0.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgobject-2.0.so.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgobject-2.0.so.0.4400.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgthread-2.0.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgthread-2.0.so.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libgthread-2.0.so.0.4400.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libpixman-1.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libpixman-1.so.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libpixman-1.so.0.34.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libpng.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libpng16.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libpng16.so.16
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libpng16.so.16.35.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libulockmgr.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libulockmgr.so.1
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libulockmgr.so.1.0.1
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libuuid.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libuuid.so.1
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libuuid.so.1.0.0
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libxml2.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libxml2.so.2
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libxml2.so.2.9.8
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libz.so
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libz.so.1
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/lib/libz.so.1.2.11
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/share
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/share/applications
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/share/applications/appimagetool.desktop
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/share/icons
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/share/icons/hicolor
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/share/icons/hicolor/scalable
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/share/icons/hicolor/scalable/apps
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/share/icons/hicolor/scalable/apps/appimagetool.svg
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/share/metainfo
+/tmp/appimage_extracted_f53b64143afac47d618a81249b4d6b0a/usr/share/metainfo/appimagetool.appdata.xml
+package-linux: AppImage /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppImage (34776240 bytes, sha256 9ba4390d5ecb983943d8b701822cfe79257c02e8f96068ee15d3e494dffeb3af, ELF ok)
+package-linux: verify: ldd editroom-app -> no missing libraries; all non-base libraries are in usr/lib
+package-linux: verify: ldd ffmpeg -> no missing libraries; all non-base libraries are in usr/lib
+package-linux: verify: ldd ffprobe -> no missing libraries; all non-base libraries are in usr/lib
+package-linux: verify: direct ldd ffmpeg -> self-contained without LD_LIBRARY_PATH
+package-linux: verify: direct ldd ffprobe -> self-contained without LD_LIBRARY_PATH
+package-linux: verify: third-party/INDEX.txt covers 23 bundled libraries; copyright files present
+package-linux: verify: AppRun headless export exit 0 (log /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/verify/export.log)
+package-linux: verify: exported video stream h264,320,180 (65197 bytes, ffprobe /usr/bin/ffprobe)
+package-linux: verify: packaged window opened and painted under Xvfb (X root grab YMAX=227)

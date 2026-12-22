@@ -1,0 +1,27 @@
+appimagetool download record (2026-12-22, host macOS, external disk)
+
+Network: direct GitHub release download (github.com/.../releases/download/...) reached
+~3-4 KB/s and stalled repeatedly in this network. The release asset was therefore
+fetched through the GitHub API asset endpoint
+  GET https://api.github.com/repos/AppImage/AppImageKit/releases/assets/<id>
+  Accept: application/octet-stream  (302 -> release-assets.githubusercontent.com)
+in parallel ranged requests (512 KiB / 128 KiB pieces, retries), from GitHub only.
+No mirror, no curl|sh, no unpinned download.
+
+Pinned tool used (AppImageKit continuous release asset):
+  asset id 98605483
+  url    https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-aarch64.AppImage
+  size   6,115,712 bytes
+  sha1   17d08c58364207033e1874ea9c0023041d720162   (matches .zsync header Length/SHA-1)
+  sha256 a48972e5ae91c944c5a7c80214e7e0a42dd6aa3ae979d8756203512a74ff574d
+  zsync  appimagetool-continuous-aarch64.AppImage.zsync (saved in this directory)
+
+Rejected fixed tag (AppImageKit release 12, 2019-05-01):
+  asset id 12339808
+  url    https://github.com/AppImage/AppImageKit/releases/download/12/appimagetool-aarch64.AppImage
+  size   6,263,984 bytes
+  sha1   0161f6d1d2212c9d5333e13da5f2ed4502c3ab8e   (matched its .zsync header)
+  sha256 c9d058310a4e04b9fbbd81340fff2b5fb44943a630b31881e321719f271bd41a
+  reason: the embedded runtime has DT_NEEDED libz.so (unversioned); on a clean
+          ubuntu:24.04 (only libz.so.1) the generated AppImage fails to start:
+          "error while loading shared libraries: libz.so" (release12-runtime-libz-failure.log)

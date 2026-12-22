@@ -1,0 +1,167 @@
+package-linux: building editroom-app release (jobs=3, target=/Volumes/DataExt/tmp/editroom-release-linux15/vm/target)
+warning: enum `TerminationReply` is never used
+  --> crates/editroom-platform/src/termination.rs:63:6
+   |
+63 | enum TerminationReply {
+   |      ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: enum `TerminationStart` is never used
+  --> crates/editroom-platform/src/termination.rs:71:6
+   |
+71 | enum TerminationStart {
+   |      ^^^^^^^^^^^^^^^^
+
+warning: fields `pending` and `asking` are never read
+  --> crates/editroom-platform/src/termination.rs:89:5
+   |
+87 | struct TerminationState {
+   |        ---------------- fields in this struct
+88 |     self_quit: bool,
+89 |     pending: bool,
+   |     ^^^^^^^
+90 |     asking: bool,
+   |     ^^^^^^
+   |
+   = note: `TerminationState` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: methods `begin`, `decided`, and `reply` are never used
+   --> crates/editroom-platform/src/termination.rs:100:8
+    |
+ 93 | impl TerminationState {
+    | --------------------- methods in this implementation
+...
+100 |     fn begin(&mut self, has_handler: bool) -> TerminationStart {
+    |        ^^^^^
+...
+115 |     fn decided(&mut self, decision: TerminationDecision) -> TerminationReply {
+    |        ^^^^^^^
+...
+130 |     fn reply(&mut self) -> bool {
+    |        ^^^^^
+
+warning: function `run_handler` is never used
+   --> crates/editroom-platform/src/termination.rs:143:4
+    |
+143 | fn run_handler(handler: &dyn Fn() -> TerminationDecision) -> TerminationDecision {
+    |    ^^^^^^^^^^^
+
+warning: fields `handler` and `installed` are never read
+   --> crates/editroom-platform/src/termination.rs:157:5
+    |
+155 | struct HookState {
+    |        --------- fields in this struct
+156 |     state: TerminationState,
+157 |     handler: Option<Rc<dyn Fn() -> TerminationDecision>>,
+    |     ^^^^^^^
+158 |     installed: bool,
+    |     ^^^^^^^^^
+
+warning: `editroom-platform` (lib) generated 6 warnings
+warning: methods `begin_external_termination_core` and `begin_external_termination` are never used
+    --> crates/editroom-app/src/content.rs:3646:19
+     |
+ 480 | impl Workspace {
+     | -------------- methods in this implementation
+...
+3646 |     pub(crate) fn begin_external_termination_core(&mut self) -> bool {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+3667 |     pub(crate) fn begin_external_termination(&mut self, cx: &mut Context<Self>) -> bool {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `editroom-app` (bin "editroom-app") generated 1 warning
+    Finished `release` profile [optimized + debuginfo] target(s) in 3.19s
+package-linux: stripped editroom-app copy: bytes 314366152 -> 54743192; sha256 c5b9adf7bf5defe1a718abddf039ff26c7fa6b0a76b9f26d154210a3b4f27216 -> 35bf33b0f29089996a16ec139feda8f849ab5348ee3f5a54131b97217c2c56ae
+package-linux: bundled ffmpeg CLI from /opt/ffmpeg-cli/bin (LGPL, OpenH264)
+package-linux: bundled libxcb.so.1 <- /lib/aarch64-linux-gnu/libxcb.so.1 (editroom-app)
+package-linux: bundled libfreetype.so.6 <- /lib/aarch64-linux-gnu/libfreetype.so.6 (editroom-app)
+package-linux: bundled libxkbcommon.so.0 <- /lib/aarch64-linux-gnu/libxkbcommon.so.0 (editroom-app)
+package-linux: bundled libxkbcommon-x11.so.0 <- /lib/aarch64-linux-gnu/libxkbcommon-x11.so.0 (editroom-app)
+package-linux: bundled libasound.so.2 <- /lib/aarch64-linux-gnu/libasound.so.2 (editroom-app)
+package-linux: bundled libavutil.so.60 <- /opt/ffmpeg-cli/lib/libavutil.so.60 (editroom-app)
+package-linux: bundled libavformat.so.62 <- /opt/ffmpeg-cli/lib/libavformat.so.62 (editroom-app)
+package-linux: bundled libswscale.so.9 <- /opt/ffmpeg-cli/lib/libswscale.so.9 (editroom-app)
+package-linux: bundled libswresample.so.6 <- /opt/ffmpeg-cli/lib/libswresample.so.6 (editroom-app)
+package-linux: bundled libavcodec.so.62 <- /opt/ffmpeg-cli/lib/libavcodec.so.62 (editroom-app)
+package-linux: bundled libXau.so.6 <- /lib/aarch64-linux-gnu/libXau.so.6 (editroom-app)
+package-linux: bundled libXdmcp.so.6 <- /lib/aarch64-linux-gnu/libXdmcp.so.6 (editroom-app)
+package-linux: bundled libz.so.1 <- /lib/aarch64-linux-gnu/libz.so.1 (editroom-app)
+package-linux: bundled libbz2.so.1.0 <- /lib/aarch64-linux-gnu/libbz2.so.1.0 (editroom-app)
+package-linux: bundled libpng16.so.16 <- /lib/aarch64-linux-gnu/libpng16.so.16 (editroom-app)
+package-linux: bundled libbrotlidec.so.1 <- /lib/aarch64-linux-gnu/libbrotlidec.so.1 (editroom-app)
+package-linux: bundled libxcb-xkb.so.1 <- /lib/aarch64-linux-gnu/libxcb-xkb.so.1 (editroom-app)
+package-linux: bundled libbsd.so.0 <- /lib/aarch64-linux-gnu/libbsd.so.0 (editroom-app)
+package-linux: bundled libbrotlicommon.so.1 <- /lib/aarch64-linux-gnu/libbrotlicommon.so.1 (editroom-app)
+package-linux: bundled libmd.so.0 <- /lib/aarch64-linux-gnu/libmd.so.0 (editroom-app)
+package-linux: bundled libavdevice.so.62 <- /opt/ffmpeg-cli/lib/libavdevice.so.62 (ffmpeg)
+package-linux: bundled libavfilter.so.11 <- /opt/ffmpeg-cli/lib/libavfilter.so.11 (ffmpeg)
+package-linux: bundled libopenh264.so.7 <- /lib/aarch64-linux-gnu/libopenh264.so.7 (ffmpeg)
+package-linux: patched RUNPATH usr/bin/ffmpeg -> $ORIGIN/../lib
+package-linux: patched RUNPATH usr/bin/ffprobe -> $ORIGIN/../lib
+package-linux: collected 15 third-party copyright files (index: third-party/INDEX.txt)
+package-linux: licenses verified (9 files in usr/share/licenses/editroom)
+package-linux: appdir /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir
+package-linux: tar    /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz (34293163 bytes)
+package-linux: appimagetool /Volumes/DataExt/tmp/editroom-release-linux15/appimagetool/appimagetool-aarch64-continuous.AppImage (sha256 a48972e5ae91c944c5a7c80214e7e0a42dd6aa3ae979d8756203512a74ff574d)
+appimagetool, continuous build (commit 5735cc5), build <local dev build> built on 2023-03-08 22:51:59 UTC
+WARNING: appstreamcli command is missing, please install it if you want to use AppStream metadata
+WARNING: gpg2 or gpg command is missing, please install it if you want to create digital signatures
+Using architecture aarch64
+Deleting pre-existing .DirIcon
+Creating .DirIcon symlink based on information from desktop file
+WARNING: AppStream upstream metadata is missing, please consider creating it
+         in usr/share/metainfo/editroom-app.appdata.xml
+         Please see https://www.freedesktop.org/software/appstream/docs/chap-Quickstart.html#sect-Quickstart-DesktopApps
+         for more information or use the generator at http://output.jsbin.com/qoqukof.
+Generating squashfs...
+Parallel mksquashfs: Using 4 processors
+Creating 4.0 filesystem on /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppImage, block size 131072.
+[===============================================================\] 705/705 100%
+
+Exportable Squashfs 4.0 filesystem, gzip compressed, data block size 131072
+	compressed data, compressed metadata, compressed fragments,
+	compressed xattrs, compressed ids
+	duplicates are removed
+Filesystem size 33764.58 Kbytes (32.97 Mbytes)
+	39.93% of uncompressed filesystem size (84567.76 Kbytes)
+Inode table size 2795 bytes (2.73 Kbytes)
+	52.32% of uncompressed inode table size (5342 bytes)
+Directory table size 928 bytes (0.91 Kbytes)
+	48.06% of uncompressed directory table size (1931 bytes)
+Number of duplicate files found 4
+Number of inodes 82
+Number of files 54
+Number of fragments 2
+Number of symbolic links  1
+Number of device nodes 0
+Number of fifo nodes 0
+Number of socket nodes 0
+Number of directories 27
+Number of ids (unique uids + gids) 1
+Number of uids 1
+	root (0)
+Number of gids 1
+	root (0)
+Embedding ELF...
+Marking the AppImage as executable...
+Embedding MD5 digest
+Success
+
+Please consider submitting your AppImage to AppImageHub, the crowd-sourced
+central directory of available AppImages, by opening a pull request
+at https://github.com/AppImage/appimage.github.io
+/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir should be packaged as /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppImage
+package-linux: AppImage /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppImage (34775424 bytes, sha256 c7d9ce0cfa7d8003a73e656afcfc6f19810536fbdec1d45ad24898c14a1fa0ee, ELF ok)
+package-linux: verify: ldd editroom-app -> no missing libraries; all non-base libraries are in usr/lib
+package-linux: verify: ldd ffmpeg -> no missing libraries; all non-base libraries are in usr/lib
+package-linux: verify: ldd ffprobe -> no missing libraries; all non-base libraries are in usr/lib
+package-linux: verify: direct ldd ffmpeg -> self-contained without LD_LIBRARY_PATH
+package-linux: verify: direct ldd ffprobe -> self-contained without LD_LIBRARY_PATH
+package-linux: verify: third-party/INDEX.txt covers 23 bundled libraries; copyright files present
+package-linux: verify: AppRun headless export exit 0 (log /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/verify/export.log)
+package-linux: verify: exported video stream h264,320,180 (65197 bytes, ffprobe /usr/bin/ffprobe)
+package-linux: verify: packaged window opened and painted under Xvfb (X root grab YMAX=227)
