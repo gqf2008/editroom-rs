@@ -1,64 +1,63 @@
-   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
-    Finished `test` profile [optimized + debuginfo] target(s) in 7.73s
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.32s
      Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-analysis/8fd1d0019a4754e3/out/editroom_analysis-8fd1d0019a4754e3)
 
 running 65 tests
 test cache::tests::fnv_is_stable_and_order_sensitive ... ok
 test config::tests::enabled_switches_come_from_nowhere_but_the_settings_default ... ok
+test contact_sheet::tests::columns_follow_the_original_rule ... ok
+test contact_sheet::tests::glyphs_cover_every_label_character ... ok
 test config::tests::whisper_cli_config_mirrors_the_config ... ok
 test config::tests::blank_and_invalid_values_fall_back_to_defaults ... ok
 test config::tests::out_of_range_timeouts_fall_back_to_the_default ... ok
-test contact_sheet::tests::columns_follow_the_original_rule ... ok
-test contact_sheet::tests::glyphs_cover_every_label_character ... ok
 test search::tests::empty_query_has_no_results_but_keeps_degradation_flags ... ok
 test config::tests::the_environment_answers_when_a_setting_is_absent ... ok
 test config::tests::settings_win_over_the_environment_fallback ... ok
-test search::tests::scores_rank_tags_above_filenames_and_transcripts ... ok
-test search::tests::available_tagger_searches_tags_with_aliases ... ok
-test search::tests::transcript_and_tag_hits_respect_the_time_range ... ok
-test search::tests::typing_matches_prefix_and_limit_truncates ... ok
-test search::tests::unavailable_tagger_degrades_to_metadata_filename_transcript ... ok
-test tags::tests::captured_output_keeps_the_tail_and_respects_the_cap ... ok
-test tags::tests::kill_process_group_argv_ends_options_before_the_group_id ... ok
 test tags::tests::aliases_find_everyday_words ... ok
-test cache::tests::fingerprint_key_changes_with_provider_and_extra ... ok
+test search::tests::available_tagger_searches_tags_with_aliases ... ok
+test search::tests::scores_rank_tags_above_filenames_and_transcripts ... ok
+test search::tests::unavailable_tagger_degrades_to_metadata_filename_transcript ... ok
+test search::tests::typing_matches_prefix_and_limit_truncates ... ok
+test tags::tests::captured_output_keeps_the_tail_and_respects_the_cap ... ok
+test search::tests::transcript_and_tag_hits_respect_the_time_range ... ok
+test tags::tests::kill_process_group_argv_ends_options_before_the_group_id ... ok
 test tags::tests::placeholders_expand_in_one_pass ... ok
 test tags::tests::loopback_url_parser_rejects_remote_and_injection ... ok
 test tags::tests::sample_times_filters_non_finite_entries ... ok
 test tags::tests::sample_times_follow_the_original_grid ... ok
 test tags::tests::stems_and_singulars_match ... ok
-test tags::tests::parse_tags_accepts_wrappers_and_tolerates_scores ... ok
-test cache::tests::private_work_dir_is_0700 ... ok
 test tags::tests::top_sorts_by_confidence_and_merges_duplicates ... ok
 test tags::tests::typing_prefix_matches_and_short_queries_do_not ... ok
 test tags::tests::unavailable_tagger_reports_reason_and_errors ... ok
 test transcript::tests::ascii_punctuation_in_cjk_segments_keeps_text_tight_and_searchable ... ok
 test transcript::tests::chinese_phrase_search_works_on_split_words ... ok
 test transcript::tests::says_honours_typing_and_order ... ok
-test transcript::tests::search_filters_by_time_range ... ok
+test cache::tests::fingerprint_key_changes_with_provider_and_extra ... ok
 test transcript::tests::cjk_is_tokenised_per_character_and_joined_without_spaces ... ok
 test transcript::tests::snippet_and_occurrences_carry_context_and_times ... ok
 test transcript::tests::split_words_distributes_time_proportionally ... ok
 test transcript::tests::timestamps_parse_srt_and_vtt_forms ... ok
-test cache::tests::cache_round_trip_and_corrupt_entry_is_a_miss ... ok
-test transcript::tests::tokens_match_the_original_rule ... ok
+test transcript::tests::search_filters_by_time_range ... ok
 test transcript::tests::speech_and_sentences_group_words ... ok
+test transcript::tests::tokens_match_the_original_rule ... ok
+test tags::tests::parse_tags_accepts_wrappers_and_tolerates_scores ... ok
 test transcript::tests::typing_search_matches_prefix_only_on_the_last_word ... ok
 test transcript::tests::words_in_range_selects_overlapping_words ... ok
+test cache::tests::private_work_dir_is_0700 ... ok
 test whisper_cli::tests::falls_back_to_even_word_split_without_words_or_tokens ... ok
 test config::tests::the_settings_file_answers_first_and_holds_the_switches ... ok
-test whisper_cli::tests::malformed_json_is_an_error ... ok
 test whisper_cli::tests::ascii_punctuation_tokens_join_the_previous_word_and_keep_phrases_searchable ... ok
 test whisper_cli::tests::extraction_duration_limit_is_reported_clearly ... ok
+test whisper_cli::tests::malformed_json_is_an_error ... ok
+test cache::tests::cache_round_trip_and_corrupt_entry_is_a_miss ... ok
 test whisper_cli::tests::parses_cjk_tokens_into_separate_words_and_finds_chinese_phrases ... ok
 test whisper_cli::tests::parses_ctranslate2_json_with_words ... ok
 test whisper_cli::tests::parses_srt_and_strips_markup ... ok
-test whisper_cli::tests::missing_model_and_missing_program_report_reasons ... ok
 test whisper_cli::tests::parses_vtt_and_strips_voice_tags ... ok
-test whisper_cli::tests::parses_whisper_cpp_json_with_tokens ... ok
 test whisper_cli::tests::ctranslate2_preset_passes_the_model_directory ... ok
-test whisper_cli::tests::placeholder_expansion_is_single_pass_for_paths_with_braces ... ok
+test whisper_cli::tests::parses_whisper_cpp_json_with_tokens ... ok
 test whisper_cli::tests::file_output_takes_priority_over_stdout_json ... ok
+test whisper_cli::tests::placeholder_expansion_is_single_pass_for_paths_with_braces ... ok
+test whisper_cli::tests::missing_model_and_missing_program_report_reasons ... ok
 test whisper_cli::tests::preset_args_and_language_placeholder_handling ... ok
 test whisper_cli::tests::extra_args_append_to_the_preset_while_a_template_replaces_it ... ok
 test whisper_cli::tests::stale_work_directories_are_removed_and_fresh_ones_kept ... ok
@@ -69,17 +68,17 @@ test whisper_cli::tests::ctranslate2_model_directory_is_accepted_and_identified 
 test whisper_cli::tests::streaming_extraction_trims_aac_pre_roll_at_window_boundaries ... ok
 test whisper_cli::tests::the_timeout_budget_is_shared_between_extraction_and_the_cli ... ok
 
-test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.01s
+test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.02s
 
      Running tests/cancel.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-analysis/9a0bfbeecc68b8bc/out/cancel-9a0bfbeecc68b8bc)
 
 running 4 tests
 test cancel_stops_the_child_before_a_tagger_call_starts ... ok
+test cancelling_a_stalled_http_tagger_returns_cancelled_within_seconds ... ok
 test cancelling_a_running_whisper_cli_returns_quickly_and_kills_its_process_group ... ok
 test cancelling_a_running_tagger_command_returns_quickly_and_kills_its_process_group ... ok
-test cancelling_a_stalled_http_tagger_returns_cancelled_within_seconds ... ok
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
 
      Running tests/captions.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-analysis/5b7442977c1a7c92/out/captions-5b7442977c1a7c92)
 
@@ -88,7 +87,7 @@ test assets_without_audio_or_offline_files_are_skipped_without_a_provider_run ..
 test unavailable_provider_degrades_to_empty_blocks_with_a_reason ... ok
 test caption_transcripts_and_blocks_read_the_cache_first ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
 
      Running tests/clip_tagger.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-analysis/09ce38d5034ccd50/out/clip_tagger-09ce38d5034ccd50)
 
@@ -97,33 +96,33 @@ test confirmed_audio_only_returns_empty_tags_and_exits_zero ... ok
 test video_stream_without_extractable_frames_exits_non_zero ... ok
 test ffprobe_failure_is_reported_and_exits_non_zero ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
 
      Running tests/config_sources.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-analysis/c07c32a925b5fa9a/out/config_sources-c07c32a925b5fa9a)
 
 running 7 tests
 test a_disabled_tagger_switch_degrades_search_and_skips_a_tagger_on_path ... ok
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7c1f038000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7c1f038000] moov atom not found
-test unavailable_reasons_name_the_settings_key_and_the_fallback ... ok
-test settings_values_flow_into_the_tagger_command_and_args ... ok
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7c0b038280] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7c0b038280] moov atom not found
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
 
 test the_environment_is_only_a_fallback_for_paths_and_commands ... ok
+test unavailable_reasons_name_the_settings_key_and_the_fallback ... ok
+test settings_values_flow_into_the_tagger_command_and_args ... ok
 test a_disabled_whisper_switch_never_starts_the_cli ... ok
-test extra_args_without_placeholders_append_to_the_defaults ... ok
 test settings_file_timeout_and_missing_model_reach_the_provider ... ok
+test extra_args_without_placeholders_append_to_the_defaults ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.86s
 
      Running tests/contact_sheet.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-analysis/559cf6d5788fce9b/out/contact_sheet-559cf6d5788fce9b)
 
 running 7 tests
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x796f400000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x796f400000] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7668c88000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7668c88000] moov atom not found
 test unreadable_and_missing_files_fail_cleanly ... ok
 test still_images_make_a_single_cell_sheet ... ok
 test large_still_images_fit_the_768_box ... ok
@@ -132,14 +131,14 @@ test video_contact_sheet_has_the_expected_grid_and_frames ... ok
 test explicit_times_are_clamped_and_limited ... ok
 test extreme_options_are_clamped_and_cannot_overflow ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
 
      Running tests/format_matrix.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-analysis/bb2631d05ff3c9be/out/format_matrix-bb2631d05ff3c9be)
 
 running 1 test
 test format_matrix_probe_decode_export ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.42s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.45s
 
      Running tests/tagger_provider.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-analysis/75b3a9ec3e22053e/out/tagger_provider-75b3a9ec3e22053e)
 
@@ -147,51 +146,51 @@ running 10 tests
 test http_tagger_rejects_non_loopback_and_header_injection ... ok
 test parse_tags_json_handles_bad_payloads ... ok
 test http_tagger_posts_json_and_parses_the_response ... ok
-test discovery_reports_unavailable_with_a_reason_when_no_tagger_exists ... ok
-test http_tagger_decodes_utf8_split_across_chunks_and_enforces_limits ... ok
 test http_tagger_supports_chunked_responses_and_reports_errors ... ok
+test http_tagger_decodes_utf8_split_across_chunks_and_enforces_limits ... ok
+test discovery_reports_unavailable_with_a_reason_when_no_tagger_exists ... ok
 test command_tagger_keeps_literal_braces_in_the_input_path ... ok
 test command_tagger_tags_caches_and_invalidates ... ok
 test tagger_version_follows_static_script_and_model_directory_identity ... ok
 test command_tagger_failure_and_timeout_are_reported ... ok
 
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
 
      Running tests/transcript_provider.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-analysis/b49929982883b341/out/transcript_provider-b49929982883b341)
 
 running 10 tests
 test missing_program_or_model_degrades_to_unavailable ... ok
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c000] moov atom not found
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c280] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c500] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c280] moov atom not found
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c500] moov atom not found
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c780] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c780] moov atom not found
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7ca00] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7ca00] moov atom not found
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c000] moov atom not found
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c000] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74280] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74780] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74a00] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74000] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74c80] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74280] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74780] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74a00] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74c80] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74000] moov atom not found
+test timeout_kills_the_provider ... ok
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74000] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74000] moov atom not found
 test ctranslate2_json_with_words_is_parsed ... ok
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c000] moov atom not found
 test nonzero_exit_captures_stderr_and_fails_without_panicking ... ok
-test whisper_cpp_video_input_is_extracted_to_a_wav_before_running_the_cli ... ok
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c000] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74000] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7828c74000] moov atom not found
+test whisper_cpp_json_is_parsed_cached_and_invalidated_on_change ... ok
 test srt_and_vtt_fallbacks_are_parsed ... ok
 test exit_zero_without_usable_output_fails_cleanly ... ok
-test detection_picks_known_names_and_ignores_unrelated_main ... ok
+test whisper_cpp_video_input_is_extracted_to_a_wav_before_running_the_cli ... ok
 test explicit_program_path_detects_flavour_from_help_and_name ... ok
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7718c7c000] moov atom not found
-test whisper_cpp_json_is_parsed_cached_and_invalidated_on_change ... ok
-test timeout_kills_the_provider ... ok
+test detection_picks_known_names_and_ignores_unrelated_main ... ok
 
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.16s
 
      Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-app/1ce822b7a4ffbfd5/out/editroom_app-1ce822b7a4ffbfd5)
 
@@ -201,61 +200,61 @@ test backend::editor::captions::tests::caption_state_tracks_index_updates_and_st
 test backend::editor::captions::tests::a_caption_worker_cancelled_before_it_starts_sends_nothing ... ok
 test backend::editor::captions::tests::overlay_key_changes_when_blocks_or_style_move ... ok
 test backend::editor::captions::tests::a_transcription_failure_is_kept_in_notes_not_only_failures ... ok
-test backend::editor::captions::tests::replace_asset_notes_keeps_worker_error_notes ... ok
 test backend::editor::captions::tests::caption_assets_skip_offline_files_and_keep_one_entry_per_asset ... ok
-test backend::editor::scrub::tests::an_empty_project_scrubs_silence_and_counts_no_clips ... ok
 test backend::editor::captions::tests::layout_blocks_follow_transcripts_and_fixes ... ok
+test backend::editor::captions::tests::replace_asset_notes_keeps_worker_error_notes ... ok
+test backend::editor::scrub::tests::an_empty_project_scrubs_silence_and_counts_no_clips ... ok
 test backend::editor::scrub::tests::output_errors_are_logged_once_then_rate_limited ... ok
 test backend::editor::captions::tests::an_unavailable_provider_reports_its_reason_and_no_words ... ok
 test backend::editor::scrub::tests::scrub_requests_are_throttled_to_one_per_min_interval ... ok
-test app_icon::tests::embedded_window_icon_is_256_png ... ok
 test backend::editor::scrub::tests::output_without_a_snippet_is_silent_at_any_device_rate ... ok
 test backend::editor::search::tests::a_search_worker_cancelled_before_it_starts_sends_nothing ... ok
 test backend::editor::scrub::tests::the_editor_backend_starts_with_no_scrub_requests ... ok
 test backend::editor::search::tests::a_worker_that_dies_before_finishing_is_reported_not_silent ... ok
+test app_icon::tests::embedded_window_icon_is_256_png ... ok
 test backend::editor::search::tests::dropping_the_search_job_cancels_its_token ... ok
 test backend::editor::search::tests::progress_starts_at_zero_until_the_worker_reports_the_index ... ok
+test backend::editor::search::tests::a_worker_without_providers_degrades_and_says_why ... ok
 test backend::editor::search::tests::search_provider_status_values_are_localized_from_the_structured_status ... ok
 test backend::editor::search::tests::the_config_digest_tracks_only_the_analysis_settings ... ok
-test backend::editor::captions::tests::offline_caption_asset_is_picked_up_when_its_file_appears ... ok
-test backend::editor::search::tests::worker_messages_patch_the_index_and_rebuild_it_for_tags_and_transcripts ... ok
 test app_icon::tests::embedded_dock_icon_is_512_png ... ok
+test backend::editor::search::tests::worker_messages_patch_the_index_and_rebuild_it_for_tags_and_transcripts ... ok
 test backend::editor::tests::a_still_only_matches_the_playhead_it_was_decoded_for ... ok
-test backend::editor::search::tests::a_worker_without_providers_degrades_and_says_why ... ok
+test backend::editor::captions::tests::offline_caption_asset_is_picked_up_when_its_file_appears ... ok
 test backend::editor::tests::a_noop_folder_sync_job_does_not_split_an_open_live_edit ... ok
 test backend::editor::tests::bgra_to_render_checks_the_buffer_shape ... ok
 test backend::editor::tests::failed_thumbnail_conversion_is_remembered_not_retried_every_tick ... ok
-test backend::editor::search::tests::transcribe_serialised_runs_one_provider_call_for_concurrent_workers ... ok
-test backend::editor::tests::inspector_follows_selection_and_linked_audio ... ok
-test backend::editor::captions::tests::worker_reads_the_cache_first_and_does_not_retranscribe_a_hit ... ok
 test backend::editor::captions::tests::refresh_captions_wires_messages_blocks_view_and_overlay ... ok
+test backend::editor::tests::inspector_follows_selection_and_linked_audio ... ok
+test backend::editor::search::tests::transcribe_serialised_runs_one_provider_call_for_concurrent_workers ... ok
+test backend::editor::tests::an_open_in_flight_refuses_media_jobs_and_wins_over_a_same_frame_result ... ok
 test backend::editor::tests::marker_tints_map_to_distinct_flag_colours ... ok
 test backend::editor::tests::missing_files_map_to_offline_library_items_and_clips ... ok
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7b65474000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7b65474000] moov atom not found
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7b65474000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7b65474000] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7beb418c80] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7beb418c80] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7beb418c80] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7beb418c80] moov atom not found
 test backend::editor::tests::move_plan_snaps_clamps_and_commits_with_undo ... ok
 test backend::editor::tests::opening_another_project_clears_failures ... ok
 test backend::editor::tests::pause_stops_a_playing_transport ... ok
-test backend::editor::captions::tests::dropping_the_caption_job_cancels_its_running_whisper_child ... ok
-test backend::editor::search::tests::cancelling_a_running_search_kills_the_whisper_child_and_ends_the_worker ... ok
-test backend::editor::tests::reload_assets_drops_cached_still_preview_and_marks_search_stale ... ok
-test backend::editor::tests::an_open_in_flight_refuses_media_jobs_and_wins_over_a_same_frame_result ... ok
-test backend::editor::search::tests::backend_shutdown_cancels_a_running_search_worker_and_kills_its_child ... ok
 test backend::editor::tests::backend_imports_a_folder_in_the_background_and_reports_empty_ones ... ok
-test backend::editor::tests::sticky_trim_moves_the_following_clip_and_undoes_in_one_step ... ok
-test backend::editor::tests::visual_cache_rebuilds_after_a_trim_and_prunes_removed_clips ... ok
-test backend::editor::tests::waveform_mapping_keeps_peaks_and_rate ... ok
-test backend::editor::tests::track_and_clip_wiring_methods_edit_one_step_and_keep_fade_curves ... ok
-test backend::editor::wave1::tests::a_settings_change_clears_the_old_provider_check ... ok
 test backend::editor::tests::refresh_caches_linked_folder_is_dir_until_invalidated ... ok
-test backend::editor::wave1::tests::magic_provider_status_lines_are_localized_by_provider_name ... ok
+test backend::editor::tests::reload_assets_drops_cached_still_preview_and_marks_search_stale ... ok
+test backend::editor::tests::saving_runs_alongside_a_folder_worker_while_open_and_new_wait ... ok
+test backend::editor::tests::play_from_skimmer_switches_between_skimmer_and_playhead ... ok
+test backend::editor::tests::skimming_previews_a_frame_without_moving_the_playhead ... ok
+test backend::editor::tests::track_and_clip_wiring_methods_edit_one_step_and_keep_fade_curves ... ok
+test backend::editor::tests::visual_cache_rebuilds_after_a_trim_and_prunes_removed_clips ... ok
+test backend::editor::tests::sticky_trim_moves_the_following_clip_and_undoes_in_one_step ... ok
+test backend::editor::tests::waveform_mapping_keeps_peaks_and_rate ... ok
+test backend::editor::wave1::tests::a_settings_change_clears_the_old_provider_check ... ok
 test backend::editor::wave1::tests::local_endpoint_addresses_parses_host_and_default_port ... ok
+test backend::editor::wave1::tests::magic_provider_status_lines_are_localized_by_provider_name ... ok
+test backend::editor::tests::window_activation_sync_relinks_directly_imported_media_without_linked_folders ... ok
 test backend::editor::wave1::tests::run_provider_check_validates_configuration_and_probes_local_endpoints ... ok
 test backend::export_composed::tests::an_existing_target_is_refused_without_overwrite ... ok
 test backend::export_composed::tests::audio_plan_applies_range_clips_and_true_peak_limits ... ok
-test backend::editor::tests::saving_runs_alongside_a_folder_worker_while_open_and_new_wait ... ok
+test backend::editor::wave1::tests::probe_addresses_with_reports_refusal_timeout_fallback_and_budget ... ok
 test backend::export_composed::tests::export_format_checks_and_fcpxml_output ... ok
 test backend::export_composed::tests::export_spec_carries_the_captions_unless_hidden_or_empty ... ok
 test backend::export_composed::tests::fade_curves_map_to_the_audio_crate_types ... ok
@@ -263,16 +262,17 @@ test backend::export_composed::tests::mux_args_reencode_for_a_range_and_copy_for
 test backend::export_composed::tests::output_sizes_follow_the_shape_options ... ok
 test backend::export_composed::tests::range_exports_hand_the_in_out_span_to_the_compositor ... ok
 test backend::export_composed::tests::the_reframe_centre_comes_from_the_request_and_clamps_like_the_compositor ... ok
-test backend::editor::tests::window_activation_sync_relinks_directly_imported_media_without_linked_folders ... ok
+test backend::editor::tests::inspector_actions_edit_the_model_in_one_step_and_target_the_right_clip_and_track ... ok
 test backend::preview_worker::tests::a_caption_track_puts_a_plain_project_in_composed_mode ... ok
 test backend::preview_worker::tests::a_plain_project_keeps_the_decoded_frame_path ... ok
-test backend::editor::captions::tests::backend_shutdown_cancels_a_running_caption_worker_and_kills_its_child ... ok
-test backend::editor::wave1::tests::probe_addresses_with_reports_refusal_timeout_fallback_and_budget ... ok
+test backend::editor::tests::inspector_text_transform_and_blend_actions_go_through_the_editor_setters ... ok
 test backend::export_composed::tests::wav_export_writes_48k_24bit_stereo_pcm_for_the_range ... ok
-test backend::preview_worker::tests::compose_draws_captions_from_transcript_blocks_and_hides_none ... ok
+test backend::editor::tests::lut_actions_and_the_inspector_agree_without_a_file_suffix ... ok
+test backend::editor::captions::tests::worker_reads_the_cache_first_and_does_not_retranscribe_a_hit ... ok
 test backend::preview_worker::tests::compose_reuses_one_memory_only_provider_per_revision_and_drops_it_on_change ... ok
 test backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one ... ok
 test backend::preview_worker::tests::preview_spec_scales_wide_frames_to_the_cap_and_keeps_aspect ... ok
+test backend::preview_worker::tests::compose_builds_the_reverse_buffer_once_per_revision_for_a_reversed_clip ... ok
 test backend::preview_worker::tests::transitions_text_freeze_reverse_and_fades_need_the_compositor ... ok
 test backend::real::tests::a1_twins_never_overlap ... ok
 test backend::real::tests::build_view_maps_tracks_clips_and_inspector ... ok
@@ -283,8 +283,8 @@ test backend::real::tests::window_waveform_slices_the_clip_window ... ok
 test backend::reveal::tests::each_platform_command_has_the_expected_argument_shape ... ok
 test backend::reveal::tests::paths_are_passed_as_os_strings_without_utf8_conversion ... ok
 test backend::reveal::tests::paths_with_quotes_and_non_ascii_reach_every_platform_verbatim ... ok
-test backend::reveal::tests::relative_and_bare_paths_resolve_as_documented ... ok
 test backend::reveal::tests::reveal_commands_are_platform_specific ... ok
+test backend::reveal::tests::relative_and_bare_paths_resolve_as_documented ... ok
 test backend::reveal::tests::the_current_platform_has_at_least_one_command ... ok
 test capture::tests::default_start_is_the_real_editor_and_demo_is_explicit_only ... ok
 test capture::tests::parse_args_accepts_demo_capture_and_play ... ok
@@ -295,7 +295,6 @@ test cli::tests::cli_open_relative_paths_resolve_from_the_process_cwd ... ok
 test cli::tests::cli_save_relative_paths_resolve_from_the_process_cwd ... ok
 test cli::tests::default_export_path_uses_the_project_folder_or_the_home_movies_folder ... ok
 test cli::tests::empty_project_maps_to_an_empty_workspace ... ok
-test backend::preview_worker::tests::compose_restyles_captions_when_their_key_or_style_changes ... ok
 test confirm::tests::cancel_keeps_the_request_unperformed_and_clear ... ok
 test confirm::tests::cancelling_save_as_disarms_the_pending_action ... ok
 test confirm::tests::clean_projects_proceed_and_dirty_ones_ask ... ok
@@ -305,181 +304,184 @@ test confirm::tests::dirty_window_close_refuses_and_prompts_on_the_active_tab ..
 test confirm::tests::editing_during_a_save_makes_close_ask_again_instead_of_losing_edits ... ok
 test confirm::tests::multi_tab_close_prompts_the_active_dirty_tab_then_the_next_one ... ok
 test confirm::tests::save_and_discard_both_hand_the_action_back_once ... ok
-test content::tests::add_marker_shell_request_opens_the_existing_markers_panel ... ok
+test backend::editor::search::tests::backend_shutdown_cancels_a_running_search_worker_and_kills_its_child ... ok
+test backend::editor::search::tests::cancelling_a_running_search_kills_the_whisper_child_and_ends_the_worker ... ok
 test content::tests::an_open_panel_is_not_replaced_by_a_window_close ... ok
-test content::tests::caption_block_context_menu_offers_edit_delete_remove_clip_and_track_items ... ok
-test content::tests::caption_clip_click_and_header_focus_release_captions ... ok
+test backend::editor::captions::tests::dropping_the_caption_job_cancels_its_running_whisper_child ... ok
+test content::tests::add_marker_shell_request_opens_the_existing_markers_panel ... ok
 test content::tests::caption_color_palette_refuses_dimmed_highlight_and_outline_targets ... ok
+test content::tests::caption_block_context_menu_offers_edit_delete_remove_clip_and_track_items ... ok
 test content::tests::caption_delete_hidden_remove_track_and_prune_are_one_step_each ... ok
-test content::tests::caption_double_click_focus_survives_the_same_event_root_mouse_down ... ok
 test content::tests::caption_double_click_selects_seeks_to_the_middle_and_focuses_the_text_field ... ok
-test content::tests::caption_field_click_outside_blurs_and_commits ... ok
+test content::tests::caption_double_click_focus_survives_the_same_event_root_mouse_down ... ok
+test content::tests::caption_clip_click_and_header_focus_release_captions ... ok
 test content::tests::caption_marquee_selects_intersecting_blocks ... ok
 test content::tests::caption_paste_does_not_fall_back_to_stale_internal_text_with_an_app ... ok
-test content::tests::caption_popovers_and_other_overlays_are_mutually_exclusive ... ok
 test content::tests::caption_row_click_selects_toggles_and_blank_clears ... ok
+test content::tests::caption_field_click_outside_blurs_and_commits ... ok
 test content::tests::caption_script_verbs_drive_selection_focus_edit_and_delete ... ok
 test content::tests::caption_section_folds_and_clears_like_the_other_sections ... ok
-test content::tests::caption_sliders_preview_live_during_a_drag_and_commit_one_undo_step ... ok
-test content::tests::caption_text_edit_and_style_edits_stay_separate_undo_steps ... ok
+test content::tests::caption_popovers_and_other_overlays_are_mutually_exclusive ... ok
 test content::tests::caption_text_field_cursor_selection_clipboard_and_newlines ... ok
-test content::tests::caption_text_field_mouse_click_drag_and_shift_click_selects ... ok
+test content::tests::caption_text_edit_and_style_edits_stay_separate_undo_steps ... ok
+test content::tests::caption_sliders_preview_live_during_a_drag_and_commit_one_undo_step ... ok
 test content::tests::caption_text_typing_is_live_commits_on_enter_and_rolls_back_on_escape ... ok
 test content::tests::caption_transient_state_clears_and_style_changes_are_discrete_steps ... ok
 test content::tests::clean_exit_is_decided_immediately_without_a_render_frame ... ok
 test content::tests::clicking_a_marker_opens_the_marker_panel_and_seeks ... ok
 test content::tests::clip_gain_line_drag_clamps_previews_and_undoes_in_one_step ... ok
-test backend::editor::tests::inspector_actions_edit_the_model_in_one_step_and_target_the_right_clip_and_track ... ok
 test content::tests::close_others_closes_clean_tabs_and_prompts_each_dirty_other ... ok
-test content::tests::context_menu_escape_wins_over_a_focused_field_and_keeps_its_focus ... ok
 test content::tests::context_menu_opens_toggles_submenus_and_closes_outside_or_on_escape ... ok
-test backend::editor::tests::inspector_text_transform_and_blend_actions_go_through_the_editor_setters ... ok
+test content::tests::context_menu_escape_wins_over_a_focused_field_and_keeps_its_focus ... ok
 test content::tests::dirty_exit_refuses_and_discard_runs_the_exit_now ... ok
-test content::tests::context_menu_row_click_does_not_reach_the_lanes_under_it ... ok
-test content::tests::dragging_a_marker_snaps_and_is_one_undo_step ... ok
 test content::tests::dirty_tabs_reads_inactive_backends_and_falls_back_to_slot_flags ... ok
-test content::tests::dropped_folders_and_files_are_imported_and_projects_open ... ok
+test content::tests::dragging_a_marker_snaps_and_is_one_undo_step ... ok
 test content::tests::escape_closes_the_marker_panel_first_and_clicking_elsewhere_closes_it ... ok
+test content::tests::dropped_folders_and_files_are_imported_and_projects_open ... ok
 test content::tests::exit_switches_to_dirty_tabs_and_save_asks_the_next_one ... ok
 test content::tests::export_format_switches_the_path_extension_and_wav_needs_audio ... ok
-test content::tests::export_summary_stats_follow_the_range_and_labels_match_the_original ... ok
-test backend::editor::tests::play_from_skimmer_switches_between_skimmer_and_playhead ... ok
-test backend::editor::tests::skimming_previews_a_frame_without_moving_the_playhead ... ok
 test content::tests::export_crop_drag_moves_and_ends_on_root_mouse_up ... ok
 test content::tests::export_overlay_keeps_root_mouse_events_for_the_crop_drag ... ok
-test content::tests::folder_events_show_localized_toasts ... ok
+test backend::editor::captions::tests::backend_shutdown_cancels_a_running_caption_worker_and_kills_its_child ... ok
+test content::tests::export_summary_stats_follow_the_range_and_labels_match_the_original ... ok
+test content::tests::context_menu_row_click_does_not_reach_the_lanes_under_it ... ok
 test content::tests::fade_and_gain_drags_create_value_bubbles_with_the_pointer_anchor ... ok
+test content::tests::folder_events_show_localized_toasts ... ok
 test content::tests::fade_and_gain_drags_leave_selection_alone ... ok
-test content::tests::fit_pill_press_settles_transient_editors_and_esc_closes_popups_first ... ok
 test content::tests::fade_handle_drag_snaps_clamps_previews_and_undoes_in_one_step ... ok
 test content::tests::gain_pill_click_opens_a_text_edit_that_parses_clamps_commits_and_cancels ... ok
-test content::tests::font_picker_row_click_does_not_press_the_size_slider_under_it ... ok
+test content::tests::fit_pill_press_settles_transient_editors_and_esc_closes_popups_first ... ok
 test content::tests::gain_pill_drag_math_clamps_rounds_and_ignores_a_click ... ok
+test content::tests::caption_text_field_mouse_click_drag_and_shift_click_selects ... ok
+test content::tests::font_picker_row_click_does_not_press_the_size_slider_under_it ... ok
 test content::tests::hot_disabling_fcpxml_clamps_the_format_and_path_before_the_overwrite_check ... ok
 test content::tests::gain_pill_commits_once_on_release_and_undoes_in_one_step ... ok
 test content::tests::hovering_the_lanes_scrubs_while_skimming_and_stops_when_it_ends ... ok
 test content::tests::hovering_the_lanes_sets_only_the_skimmer_and_never_seeks ... ok
+test content::tests::hovering_the_gain_line_highlights_it_and_double_click_resets_to_zero ... ok
 test content::tests::imported_event_refreshes_the_panel_folder_cache ... ok
 test content::tests::hover_gain_clears_on_scroll_zoom_and_autoscroll_until_the_next_move ... ok
-test content::tests::hovering_the_gain_line_highlights_it_and_double_click_resets_to_zero ... ok
 test content::tests::lanes_up_core_still_finishes_lane_drags ... ok
 test content::tests::lanes_up_core_leaves_root_drags_for_root_mouse_up ... ok
+test content::tests::inline_track_rename_commits_on_ruler_splitter_marker_and_ignores_editor_double_click ... ok
 test content::tests::library_asset_delete_asks_when_clips_use_it_and_undo_restores ... ok
 test content::tests::library_folder_delete_confirms_for_used_items_and_backs_out ... ok
-test content::tests::library_folder_navigation_walks_up_the_trail ... ok
-test content::tests::inline_track_rename_commits_on_ruler_splitter_marker_and_ignores_editor_double_click ... ok
-test content::tests::library_menus_drive_delete_and_layout_settings_actions ... ok
 test content::tests::marker_drag_over_root_respects_the_platform_snap_modifier ... ok
+test content::tests::folder_locate_dialog_relocates_the_folder_and_keeps_the_open_subfolder ... ok
+test content::tests::library_menus_drive_delete_and_layout_settings_actions ... ok
 test content::tests::marker_drag_released_over_the_lanes_finishes_once_and_commits_live ... ok
 test content::tests::marker_drag_without_snapping_lands_on_the_frame_grid ... ok
+test content::tests::library_folder_navigation_walks_up_the_trail ... ok
 test content::tests::open_path_resolves_relative_paths_beside_the_project_or_cwd_for_scripts ... ok
-test content::tests::opening_a_dialog_export_or_panel_closes_the_marker_panel ... ok
 test content::tests::marker_panel_renames_tints_deletes_and_switches_rows ... ok
+test content::tests::opening_a_dialog_export_or_panel_closes_the_marker_panel ... ok
 test content::tests::popup_card_roots_stop_mouse_down_without_occlude ... ok
-test content::tests::folder_locate_dialog_relocates_the_folder_and_keeps_the_open_subfolder ... ok
-test content::tests::marker_rename_commits_itself_after_800ms_idle_and_next_typing_starts_a_new_step ... ok
-test content::tests::library_add_keys_and_lanes_zones_run_the_add_commands ... ok
 test content::tests::raising_the_exit_panel_cancels_an_armed_save_as_continuation ... ok
-test content::tests::reload_asset_toast_only_reports_actual_reloads ... ok
 test content::tests::palette_swatch_click_does_not_reach_the_colour_swatch_under_it ... ok
-test content::tests::relocate_open_folder_maps_only_folders_inside_the_moved_one ... ok
+test content::tests::marker_rename_commits_itself_after_800ms_idle_and_next_typing_starts_a_new_step ... ok
 test content::tests::reload_folder_failure_shows_an_error_toast ... ok
+test content::tests::reload_asset_toast_only_reports_actual_reloads ... ok
+test content::tests::relocate_open_folder_maps_only_folders_inside_the_moved_one ... ok
 test content::tests::root_mouse_cores_handle_band_events_and_clear_splitters ... ok
-test content::tests::splitter_drags_move_and_clamp_the_panels ... ok
+test content::tests::script_caption_verbs_edit_style_visibility_and_track_through_the_backend ... ok
 test content::tests::script_save_resolves_relative_paths_from_the_process_cwd ... ok
+test content::tests::splitter_drags_move_and_clamp_the_panels ... ok
 test content::tests::sticky_trim_delta_follows_the_previewed_edge ... ok
 test content::tests::suspending_a_backend_pauses_playback_and_stops_scrubbing ... ok
-test content::tests::switching_tabs_clears_left_and_entered_transient_state_and_abandons_a_drag ... ok
-test content::tests::script_caption_verbs_edit_style_visibility_and_track_through_the_backend ... ok
-test content::tests::switching_tabs_keeps_each_tabs_open_media_folder ... ok
-test content::tests::tab_and_zoom_menus_and_marker_panel_refuse_to_open_over_modals ... ok
 test content::tests::script_drag_marker_refuses_short_moves_and_wrong_hits ... ok
+test content::tests::switching_tabs_clears_left_and_entered_transient_state_and_abandons_a_drag ... ok
+test content::tests::switching_tabs_keeps_each_tabs_open_media_folder ... ok
 test content::tests::switching_tabs_rolls_back_a_marker_drag_live_edit ... ok
+test content::tests::tab_and_zoom_menus_and_marker_panel_refuse_to_open_over_modals ... ok
 test content::tests::tab_context_menu_opens_closes_and_closes_with_escape_and_tab_switches ... ok
-test content::tests::tab_overflow_menu_lists_hidden_tabs_and_switches_to_them ... ok
 test content::tests::tab_close_closes_by_id_and_prompts_when_dirty ... ok
-test content::tests::tab_strip_splits_with_measured_more_button_widths ... ok
+test content::tests::switching_tabs_reprobes_linked_folders ... ok
 test content::tests::tab_strip_splits_overflowing_tabs_and_always_keeps_the_active_one ... ok
+test content::tests::tab_strip_splits_with_measured_more_button_widths ... ok
 test content::tests::tab_strip_stays_between_traffic_lights_and_right_pills ... ok
+test content::tests::tab_overflow_menu_lists_hidden_tabs_and_switches_to_them ... ok
 test content::tests::text_focus_consumes_keys_that_would_otherwise_run_commands ... ok
 test content::tests::titlebar_double_click_is_a_plain_second_click_only ... ok
-test content::tests::switching_tabs_reprobes_linked_folders ... ok
 test content::tests::tab_strip_records_its_measured_box_and_button_width ... ok
-test content::tests::track_duck_and_menu_state_follow_the_document ... ok
-test content::tests::track_rename_commits_cancels_blurs_and_clears ... ok
-test content::tests::track_header_keys_toggle_their_switches_in_one_step ... ok
-test content::tests::undo_that_removes_the_edited_marker_closes_the_panel ... ok
-test content::tests::window_activation_asks_the_backend_for_a_background_sync ... ok
 test content::tests::reload_folder_action_brings_new_files_in_and_drops_deleted_ones ... ok
-test context_menu::tests::a_point_inside_any_card_counts_as_inside ... ok
-test content::tests::unsaved_panel_discard_has_a_keyboard_path ... ok
-test context_menu::tests::clearing_bounds_drops_the_previous_frames_cards ... ok
+test content::tests::track_duck_and_menu_state_follow_the_document ... ok
+test content::tests::track_header_keys_toggle_their_switches_in_one_step ... ok
+test content::tests::track_rename_commits_cancels_blurs_and_clears ... ok
+test content::tests::undo_that_removes_the_edited_marker_closes_the_panel ... ok
 test content::tests::viewer_zoom_menu_toggles_sets_closes_and_stays_per_tab ... ok
+test content::tests::unsaved_panel_discard_has_a_keyboard_path ... ok
+test content::tests::window_activation_asks_the_backend_for_a_background_sync ... ok
+test context_menu::tests::a_point_inside_any_card_counts_as_inside ... ok
+test context_menu::tests::clearing_bounds_drops_the_previous_frames_cards ... ok
 test context_menu::tests::entry_builders_chain ... ok
 test context_menu::tests::menu_anchor_flips_inside_the_window ... ok
 test folder_cache::tests::forget_under_drops_only_the_subtree ... ok
 test folder_cache::tests::repeated_lookups_probe_once_until_invalidated ... ok
 test i18n::key::tests::key_table_is_exhaustive ... ok
 test i18n::magic::tests::descriptions_are_actually_localized_and_keep_the_format ... ok
-test content::tests::titlebar_double_click_zooms_on_the_blank_bar_and_not_on_controls ... ok
 test i18n::magic::tests::every_magic_edit_variant_has_a_description_in_all_four_languages ... ok
-test i18n::magic::tests::plan_lines_are_numbered_and_labeled_in_the_requested_language ... ok
 test i18n::tests::chinese_and_japanese_translations_are_actually_localized ... ok
 test i18n::tests::english_plurals_use_the_pair_and_cjk_does_not_inflect ... ok
+test i18n::magic::tests::plan_lines_are_numbered_and_labeled_in_the_requested_language ... ok
 test i18n::tests::every_editor_command_id_has_a_localized_title ... ok
 test i18n::tests::every_settings_key_has_a_localized_doc ... ok
-test i18n::tests::fallback_families_cover_each_cjk_language ... ok
 test i18n::tests::every_key_has_a_non_empty_translation_in_all_four_languages ... ok
+test i18n::tests::fallback_families_cover_each_cjk_language ... ok
 test i18n::tests::language_choice_validation_and_stepper ... ok
 test i18n::tests::look_names_translate_known_looks_and_pass_through_others ... ok
+test i18n::tests::placeholder_signatures_match_english_in_every_language ... ok
 test i18n::tests::resolve_choice_and_system_locale_lists ... ok
 test i18n::tests::system_language_follow_resolves_injected_locales_and_detects_changes ... ok
 test i18n::tests::system_locale_mapping_covers_the_requested_forms ... ok
 test i18n::tests::untitled_display_title_is_localized_while_real_names_pass_through ... ok
-test inspector::tests::caption_popovers_open_below_then_flip_and_clamp_inside_the_window ... ok
 test inspector::tests::caption_line_pieces_place_selection_and_cursor ... ok
-test i18n::tests::placeholder_signatures_match_english_in_every_language ... ok
+test inspector::tests::caption_popovers_open_below_then_flip_and_clamp_inside_the_window ... ok
 test inspector::tests::caption_sliders_round_trip_and_map_to_the_original_changes ... ok
+test library::tests::asset_menu_matches_the_originals_items_and_enablement ... ok
 test inspector::tests::caption_text_hit_maps_clicks_through_wrap_scroll_and_utf8 ... ok
 test inspector::tests::sliders_round_trip_through_their_actions ... ok
-test library::tests::asset_menu_matches_the_originals_items_and_enablement ... ok
 test library::tests::folder_and_panel_menus_match_the_original_entries ... ok
 test library::tests::folder_missing_uses_the_dir_cache_and_only_probes_on_a_miss ... ok
 test library::tests::header_add_keys_target_the_shared_add_commands ... ok
 test library::tests::the_tree_splits_items_between_folders_and_the_top ... ok
 test preview::tests::viewer_zoom_labels_are_fit_or_neutral_percentages ... ok
 test preview::tests::viewer_zoom_sizes_the_picture_from_project_pixels_and_scale ... ok
-test script::tests::json_path_and_value_matches_work_for_assertions ... ok
 test script::tests::parses_the_caption_interaction_verbs ... ok
+test script::tests::json_path_and_value_matches_work_for_assertions ... ok
 test script::tests::parses_the_script_verbs_and_rejects_bad_lines ... ok
 test script::tests::parses_the_settings_verbs ... ok
 test settings_ui::tests::every_key_has_a_value_text_and_parses_back ... ok
+test content::tests::titlebar_double_click_zooms_on_the_blank_bar_and_not_on_controls ... ok
 test settings_ui::tests::labels_cover_status_origin_and_areas ... ok
+test backend::preview_worker::tests::compose_draws_captions_from_transcript_blocks_and_hides_none ... ok
 test settings_ui::tests::parse_refuses_bad_input_with_the_key_name ... ok
-test backend::editor::tests::lut_actions_and_the_inspector_agree_without_a_file_suffix ... ok
+test settings_ui::tests::a_toggle_write_sets_and_writes_the_file_and_hot_reloads ... ok
 test state::tests::defaults_match_the_original_toggles ... ok
+test settings_ui::tests::media_layout_key_defaults_validates_and_hot_reloads ... ok
 test state::tests::dragging_the_crop_window_moves_and_clamps_the_centre ... ok
 test state::tests::export_format_selects_wav_and_fcpxml_and_their_extensions ... ok
 test state::tests::export_options_carry_the_crop_centre_and_reset_it_on_shape_change ... ok
-test settings_ui::tests::media_layout_key_defaults_validates_and_hot_reloads ... ok
 test state::tests::export_options_map_to_the_request ... ok
 test state::tests::export_path_extension_follows_the_format ... ok
 test state::tests::media_layout_parses_steps_and_validates ... ok
 test state::tests::pps_is_clamped_for_drawing_and_hit_testing_alike ... ok
 test state::tests::reframe_geometry_matches_the_original_export_sheet ... ok
-test tests::command_states_change_when_the_language_changes ... ok
 test tests::captions_menu_uses_the_structured_remove_state ... ok
-test settings_ui::tests::a_toggle_write_sets_and_writes_the_file_and_hot_reloads ... ok
-test tests::menus_are_localized_for_every_language ... ok
+test tests::command_states_change_when_the_language_changes ... ok
 test tests::system_language_follow_switches_and_moves_the_menu_state ... ok
+test tests::menus_are_localized_for_every_language ... ok
+test content::tests::library_add_keys_and_lanes_zones_run_the_add_commands ... ok
+test backend::preview_worker::tests::compose_restyles_captions_when_their_key_or_style_changes ... ok
 test text_input::tests::cursor_moves_by_character_and_keeps_utf8_boundaries ... ok
 test text_input::tests::explicit_newlines_cut_copy_paste_and_the_visible_window ... ok
 test text_input::tests::mouse_placement_collapses_extends_and_clamps_to_char_boundaries ... ok
 test text_input::tests::shift_selection_extends_collapses_and_replaces ... ok
+test settings_ui::tests::cycling_the_theme_walks_the_five_choices_and_writes_the_file ... ok
 test text_input::tests::up_and_down_follow_display_lines_and_keep_the_column ... ok
-test theme::tests::theme_choices_and_resolution_follow_the_original_appearance ... ok
 test theme::tests::every_palette_matches_the_original_theme_values ... ok
+test theme::tests::theme_choices_and_resolution_follow_the_original_appearance ... ok
 test timeline::geometry::tests::header_cells_align_with_the_lane_bands_with_and_without_captions ... ok
+test settings_ui::tests::range_rules_refuse_out_of_range_values ... ok
 test timeline::geometry::tests::hit_test_finds_clips_and_trim_edges ... ok
 test timeline::geometry::tests::needle_maps_linear_and_log_ranges ... ok
 test timeline::geometry::tests::ruler_step_selects_coarse_intervals_when_zoomed_out ... ok
@@ -487,8 +489,8 @@ test timeline::geometry::tests::timecode_formats_frames_from_fps ... ok
 test timeline::geometry::tests::timecode_zero_fps_falls_back_to_30 ... ok
 test timeline::geometry::tests::x_map_roundtrips_time_through_scroll_and_zoom ... ok
 test timeline::geometry::tests::y_layout_caption_row_matches_the_original_and_interaction_geometry ... ok
-test timeline::geometry::tests::y_layout_matches_interaction_geometry ... ok
 test timeline::geometry::tests::y_layout_rows_match_the_mock ... ok
+test timeline::geometry::tests::y_layout_matches_interaction_geometry ... ok
 test timeline::lanes::tests::caption_labels_truncate_with_an_ellipsis_inside_the_block ... ok
 test timeline::lanes::tests::drag_bubbles_show_fade_seconds_and_gain_db_and_clamp_to_the_canvas ... ok
 test timeline::lanes::tests::fade_and_gain_drag_previews_patch_the_clip_values_drawn ... ok
@@ -496,24 +498,21 @@ test timeline::lanes::tests::text_width_run_counts_utf8_bytes ... ok
 test timeline::lanes::tests::waveform_bars_are_clipped_to_the_visible_canvas ... ok
 test timeline::ruler::tests::tick_plan_gives_the_first_label_and_step ... ok
 test timeline::ruler::tests::tick_plan_rejects_degenerate_maps_instead_of_looping ... ok
-test settings_ui::tests::range_rules_refuse_out_of_range_values ... ok
-test timeline::track_header::tests::caption_menu_offers_show_hide_and_delete_track ... ok
 test timeline::track_header::tests::audio_track_menu_has_the_duck_submenu_with_check_marks ... ok
+test timeline::track_header::tests::caption_menu_offers_show_hide_and_delete_track ... ok
 test timeline::track_header::tests::caption_row_menu_offers_block_items_and_track_items ... ok
 test timeline::track_header::tests::video_track_menu_has_rename_add_and_delete ... ok
-test tooltip::tests::tooltip_mechanism_adds_no_occluder ... ok
 test tooltip::tests::tooltip_show_delay_is_the_shared_constant ... ok
 test tooltip::tests::tooltip_texts_are_localized_in_every_language ... ok
 test widgets::tests::text_run_len_counts_utf8_bytes_not_chars ... ok
 test widgets::tests::wheel_metrics_match_the_original_color_wheel ... ok
-test backend::preview_worker::tests::compose_builds_the_reverse_buffer_once_per_revision_for_a_reversed_clip ... ok
-test settings_ui::tests::cycling_the_theme_walks_the_five_choices_and_writes_the_file ... ok
+test tooltip::tests::tooltip_mechanism_adds_no_occluder ... ok
 test settings_ui::tests::language_key_defaults_validates_and_hot_reloads ... ok
 test backend::preview_worker::tests::compose_over_budget_reversed_clip_records_the_fallback_note_and_still_renders ... ok
 test backend::export_composed::tests::composed_export_streams_the_audio_mix_beside_the_output_and_cleans_up ... ok
 test cli::tests::scripted_cli_chain_round_trips_a_project_and_exports ... ok
 
-test result: ok. 312 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.51s
+test result: ok. 312 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.76s
 
      Running tests/headless_captions.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-app/a7c14e248850e6d5/out/headless_captions-a7c14e248850e6d5)
 
@@ -522,60 +521,60 @@ test headless_export_without_transcripts_falls_back_to_the_simple_path ... ok
 test headless_export_with_captions_keeps_the_in_out_range ... ok
 test headless_export_draws_captions_and_honours_hidden ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.05s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.61s
 
      Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-audio/300a9040b11fac04/out/editroom_audio-300a9040b11fac04)
 
 running 62 tests
-test beat::tests::snap_nearest_and_range_helpers ... ok
 test beat::tests::beat_grid_is_constant_spacing ... ok
+test beat::tests::snap_nearest_and_range_helpers ... ok
 test beat::tests::split_and_cut_at_beats_cover_the_clip_exactly ... ok
 test enhance::tests::band_profile_measures_a_1khz_tone_near_zero_db ... ok
 test eq::tests::band_response_matches_the_rbj_design_within_half_a_db ... ok
-test beat::tests::detects_a_slower_tempo ... ok
-test eq::tests::extreme_settings_stay_finite_and_bounded ... ok
 test beat::tests::refuses_short_soundless_and_beatless_inputs ... ok
+test eq::tests::extreme_settings_stay_finite_and_bounded ... ok
+test enhance::tests::silence_and_empty_input_stay_silent ... ok
 test eq::tests::parameter_changes_glide_without_clicking ... ok
 test eq::tests::presets_match_the_original ... ok
 test eq::tests::spans_apply_per_stretch_and_glide_between ... ok
-test enhance::tests::silence_and_empty_input_stay_silent ... ok
+test eq::tests::switched_off_filter_fades_out_and_reports_passes ... ok
 test fade::tests::clip_fade_gain_follows_edges_and_curves ... ok
 test fade::tests::curves_are_monotonic ... ok
 test fade::tests::curves_map_endpoints_and_midpoints ... ok
 test fade::tests::db_conversion_round_trips ... ok
 test fade::tests::keys_round_trip_and_unknown_is_none ... ok
-test eq::tests::switched_off_filter_fades_out_and_reports_passes ... ok
+test beat::tests::detects_a_slower_tempo ... ok
 test limiter::tests::interpolation_phases_are_normalised_and_symmetric ... ok
+test beat::tests::detects_120_bpm_clicks_and_their_times ... ok
 test limiter::tests::latency_is_half_plus_look_ahead_and_impulse_arrives_on_time ... ok
 test eq::tests::filtered_sine_measures_the_designed_gain ... ok
-test limiter::tests::quiet_sound_passes_through_unchanged ... ok
 test limiter::tests::short_buffers_below_the_latency_keep_their_samples_and_length ... ok
-test beat::tests::detects_120_bpm_clicks_and_their_times ... ok
+test limiter::tests::quiet_sound_passes_through_unchanged ... ok
 test limiter::tests::true_peak_finds_inter_sample_peaks ... ok
-test limiter::tests::limiter_never_exceeds_the_ceiling ... ok
 test eq::tests::chunked_filtering_equals_one_whole_buffer_across_the_ring_out_tail ... ok
+test limiter::tests::limiter_never_exceeds_the_ceiling ... ok
 test enhance::tests::bandpass_cuts_low_rumble_from_the_voice_stem ... ok
-test enhance::tests::quiet_passages_are_attenuated_by_the_expander ... ok
 test enhance::tests::denoise_cuts_steady_noise_in_pauses_and_keeps_the_voice ... ok
+test enhance::tests::quiet_passages_are_attenuated_by_the_expander ... ok
 test loudness::tests::rejects_wrong_rate_too_short_and_silence ... ok
 test enhance::tests::rest_is_original_minus_voice_and_mixes_linearly ... ok
 test meter::tests::clip_light_lights_at_full_scale_and_clears_when_idle ... ok
 test meter::tests::level_falls_at_the_release_rate_while_playing ... ok
 test meter::tests::quick_release_and_differs ... ok
 test meter::tests::rms_and_peak_of_a_sine_match_the_definition ... ok
-test mixer::tests::a_muted_or_unsoloed_duck_target_lets_the_music_back_up ... ok
-test loudness::tests::one_khz_minus_23_dbfs_reads_about_minus_23_lufs ... ok
-test loudness::tests::true_peak_is_reported_above_sample_peak_for_inter_sample_peaks ... ok
-test loudness::tests::absolute_and_relative_gates_ignore_silence_and_quiet_tails ... ok
-test mixer::tests::empty_timeline_is_silence_of_the_right_length ... ok
-test mixer::tests::activity_tracker_matches_activity_spans_over_the_whole_buffer ... ok
-test mixer::tests::ducking_lowers_the_music_while_a1_speaks ... ok
 test loudness::tests::loudness_scales_with_level_and_curve_exposes_momentary_short_term ... ok
-test mixer::tests::mute_and_solo_follow_the_original_rules ... ok
-test mixer::tests::clip_eq_runs_over_the_clip_stretch ... ok
-test mixer::tests::speed_resamples_by_linear_interpolation ... ok
-test mixer::tests::fade_curves_shape_the_clip_edges ... ok
+test mixer::tests::a_muted_or_unsoloed_duck_target_lets_the_music_back_up ... ok
+test mixer::tests::activity_tracker_matches_activity_spans_over_the_whole_buffer ... ok
+test loudness::tests::true_peak_is_reported_above_sample_peak_for_inter_sample_peaks ... ok
+test mixer::tests::empty_timeline_is_silence_of_the_right_length ... ok
+test mixer::tests::ducking_lowers_the_music_while_a1_speaks ... ok
+test loudness::tests::absolute_and_relative_gates_ignore_silence_and_quiet_tails ... ok
+test loudness::tests::one_khz_minus_23_dbfs_reads_about_minus_23_lufs ... ok
 test mixer::tests::master_limiter_holds_the_ceiling_and_master_gain_scales ... ok
+test mixer::tests::speed_resamples_by_linear_interpolation ... ok
+test mixer::tests::clip_eq_runs_over_the_clip_stretch ... ok
+test mixer::tests::mute_and_solo_follow_the_original_rules ... ok
+test mixer::tests::fade_curves_shape_the_clip_edges ... ok
 test mixer::tests::track_and_clip_gain_multiply_and_sum ... ok
 test scrub::tests::burst_last_eighty_ms_with_eased_edges_matches_the_buffer ... ok
 test scrub::tests::peak_reads_a_short_stretch ... ok
@@ -590,7 +589,7 @@ test loudness::tests::replay_planned_normalisation_matches_the_buffer_planner ..
 test mixer::tests::streaming_mix_is_bit_identical_to_the_whole_buffer_mix ... ok
 test enhance::tests::streaming_voice_isolation_matches_the_whole_clip_mix ... ok
 
-test result: ok. 62 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.24s
+test result: ok. 62 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.29s
 
      Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-editor/4bb18264fa259235/out/editroom_editor-4bb18264fa259235)
 
@@ -602,51 +601,51 @@ test commands::tests::no_two_commands_share_a_shortcut ... ok
 test commands::tests::ids_are_unique ... ok
 test commands::tests::all_shortcuts_are_unique_and_complete ... ok
 test commands::tests::every_shortcut_is_a_well_formed_gpui_keystroke ... ok
+test document::style_tests::discarding_a_live_edit_rolls_back_without_an_undo_step ... ok
+test document::style_tests::cut_to_beats_splits_at_each_beat_inside_in_one_step ... ok
 test document::style_tests::live_marker_edits_commit_only_real_changes_and_revert_dirty ... ok
 test document::style_tests::text_style_replaces_the_style_in_one_step_and_refuses_bad_numbers ... ok
 test commands::tests::zero_fps_add_marker_settles_a_returned_live_session_first ... ok
-test document::style_tests::cut_to_beats_splits_at_each_beat_inside_in_one_step ... ok
-test document::style_tests::discarding_a_live_edit_rolls_back_without_an_undo_step ... ok
 test document::style_tests::zoom_and_axis_move_toggle_like_the_original ... ok
 test document::tests::audio_levels_read_the_cached_waveform_relative_to_the_clip ... ok
-test document::tests::caption_edits_need_a_caption_track ... ok
 test document::tests::even_out_levels_measures_clips_with_deep_source_starts ... ok
+test document::tests::caption_edits_need_a_caption_track ... ok
 test document::tests::caption_style_and_text_share_a_live_session_until_end_live_edit ... ok
-test document::style_tests::transform_opacity_and_blend_setters_edit_in_one_step_and_validate ... ok
 test document::tests::remove_captions_from_clip_takes_the_clips_captions_off_in_one_step ... ok
 test document::tests::caption_targets_follow_the_originals_three_way_rule ... ok
+test document::style_tests::transform_opacity_and_blend_setters_edit_in_one_step_and_validate ... ok
 test document::tests::caption_style_visibility_reset_and_text_are_undo_steps ... ok
-test error::tests::display_of_each_variant ... ok
 test error::tests::editor_error_is_send_and_sync ... ok
+test error::tests::display_of_each_variant ... ok
 test folders::tests::locate_refuses_a_target_inside_the_moved_folder ... ok
-test export_job::tests::a_failed_export_thread_start_is_reported_and_frees_the_slot ... ok
-test folders::tests::replacement_matches_one_same_stem_file_in_another_format ... ok
 test import::tests::image_and_media_paths_match_by_extension ... ok
 test import::tests::name_is_the_file_name_without_extension ... ok
 test import::tests::probing_a_missing_file_reports_it ... ok
-test project_io::tests::open_refuses_relative_paths_instead_of_using_the_cwd ... ok
-test project_io::tests::project_files_are_known_by_extension ... ok
 test import::tests::fresh_ids_are_distinct ... ok
-test project_io::tests::relative_save_without_a_project_file_targets_home ... ok
+test project_io::tests::open_refuses_relative_paths_instead_of_using_the_cwd ... ok
+test folders::tests::replacement_matches_one_same_stem_file_in_another_format ... ok
+test export_job::tests::a_failed_export_thread_start_is_reported_and_frees_the_slot ... ok
 test jobs::tests::tracked_threads_signal_on_return_and_on_panic ... ok
+test project_io::tests::project_files_are_known_by_extension ... ok
 test project_io::tests::resolve_open_path_uses_project_folder_home_and_refuses_relative_without_base ... ok
 test project_io::tests::resolve_save_path_uses_project_folder_home_and_never_cwd ... ok
 test project_io::tests::title_is_the_file_stem ... ok
+test project_io::tests::relative_save_without_a_project_file_targets_home ... ok
 test timeline_map::tests::clips_carry_links_and_source_limits ... ok
 test timeline_map::tests::clips_carry_timing_names_and_links ... ok
 test timeline_map::tests::media_timeline_stacks_video_and_mixes_audio ... ok
 test timeline_map::tests::source_limit_is_none_for_freeze_images_and_missing_assets ... ok
 test timeline_map::tests::tracks_come_in_display_order_with_their_own_indices ... ok
 test project_io::tests::saving_to_a_directory_is_refused ... ok
+test composed::tests::wav_export_job_cancels_cleanly_and_needs_audio ... ok
 test project_io::tests::saving_a_relative_path_writes_beside_the_project_file ... ok
 test document::style_tests::saving_settles_the_open_live_session_before_clearing_dirty ... ok
-test composed::tests::wav_export_job_cancels_cleanly_and_needs_audio ... ok
 test preview::tests::preview_draws_caption_blocks_and_drops_them_for_a_hidden_track ... ok
 test jobs::tests::a_busy_thread_is_left_behind_at_the_deadline ... ok
 test composed::tests::wav_export_job_writes_the_mix_and_reports_its_facts ... ok
 test composed::tests::wav_export_without_a_range_is_the_whole_timeline_even_with_in_out_points ... ok
 
-test result: ok. 50 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+test result: ok. 50 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
 
      Running tests/commands.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-editor/18c8c21387fb89d2/out/commands-18c8c21387fb89d2)
 
@@ -658,14 +657,14 @@ test reveal_in_media_picks_the_earliest_selected_clip_with_a_library_item ... ok
 test copy_paste_grade_and_properties_commands ... ok
 test playhead_jumps_snap_to_the_frame_grid_and_clamp_at_zero ... ok
 test add_dissolve_puts_a_transition_on_the_selected_cut ... ok
-test the_table_holds_every_portable_original_command ... ok
 test shell_commands_ask_the_shell_without_touching_the_document ... ok
-test split_enabled_agrees_with_what_split_at_playhead_actually_splits ... ok
+test the_table_holds_every_portable_original_command ... ok
 test delete_and_ripple_delete_lift_linked_clips_and_record_one_step ... ok
+test split_enabled_agrees_with_what_split_at_playhead_actually_splits ... ok
 test the_editing_commands_follow_the_originals_enabled_conditions ... ok
 test save_writes_the_open_file_and_asks_for_a_path_when_there_is_none ... ok
-test split_splits_the_selection_and_its_links_as_one_step ... ok
 test markers_and_in_out_points_are_single_steps ... ok
+test split_splits_the_selection_and_its_links_as_one_step ... ok
 test detach_duplicate_freeze_ripple_trim_and_add_text_edit_and_undo ... ok
 test every_command_runs_on_the_sample_without_panicking ... ok
 
@@ -675,12 +674,12 @@ test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 5 tests
 test an_empty_timeline_fails_in_the_result_not_when_starting ... ok
-test dropping_the_editor_cancels_the_export_it_started ... ok
 test cancelling_stops_the_export_and_removes_the_partial_file ... ok
+test dropping_the_editor_cancels_the_export_it_started ... ok
 test a_second_export_while_one_runs_is_busy ... ok
 test export_reports_monotonic_progress_and_a_probed_result ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
 
      Running tests/fixtures.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-editor/6a2d40da7e3bdf53/out/fixtures-6a2d40da7e3bdf53)
 
@@ -694,46 +693,46 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 22 tests
 test a_package_folder_is_not_linked ... ok
 test importing_an_empty_folder_reports_it_and_links_nothing ... ok
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78fa815400] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78fa815400] moov atom not found
 test a_noop_sync_plan_does_not_split_an_open_live_edit ... ok
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x755c856800] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x755c856800] moov atom not found
 test a_planned_folder_move_is_skipped_when_the_folder_was_removed_meanwhile ... ok
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78fa814000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78fa814000] moov atom not found
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78fa856300] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78fa856300] moov atom not found
-test importing_a_parent_and_its_child_together_does_not_call_the_child_empty ... ok
-test project_folders_link_and_unhide_rules_hold_through_import ... ok
-test a_planned_sync_does_not_add_or_move_files_after_their_folder_is_removed ... ok
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78fa84f700] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78fa84f700] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x755c845e00] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x755c845e00] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x755ce0ef80] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x755ce0ef80] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x755c71e300] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x755c71e300] moov atom not found
 test reimporting_a_changed_file_refreshes_its_metadata_in_the_same_step ... ok
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78fabbdb80] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78fabbdb80] moov atom not found
+test importing_a_parent_and_its_child_together_does_not_call_the_child_empty ... ok
 test a_changing_sync_plan_commits_an_open_live_edit_as_its_own_earlier_step ... ok
+test a_planned_sync_does_not_add_or_move_files_after_their_folder_is_removed ... ok
 test hidden_subfolders_and_unreadable_files_stay_out_of_a_sync ... ok
-test reimporting_a_returned_file_refreshes_it_after_it_came_back_changed ... ok
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x755ce0de00] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x755ce0de00] moov atom not found
+test project_folders_link_and_unhide_rules_hold_through_import ... ok
 test folder_job_plan_and_apply_match_the_synchronous_methods ... ok
-test locate_refuses_an_unknown_still_present_linked_or_occupied_folder ... ok
+test reimporting_a_returned_file_refreshes_it_after_it_came_back_changed ... ok
+test sync_folders_follows_a_renamed_file_by_bookmark ... ok
 test sync_follows_a_rename_under_the_tmp_spelling ... ok
 test sync_changed_flag_follows_the_document ... ok
-test sync_folders_follows_a_renamed_file_by_bookmark ... ok
-test reload_folder_adopts_a_same_name_replacement_in_another_format ... ok
-test scan_import_plan_skips_known_items_and_reports_probe_failures ... ok
 test reload_folder_brings_in_new_files_and_drops_deleted_unused_ones ... ok
+test scan_import_plan_skips_known_items_and_reports_probe_failures ... ok
+test reload_folder_adopts_a_same_name_replacement_in_another_format ... ok
+test locate_refuses_an_unknown_still_present_linked_or_occupied_folder ... ok
 test importing_a_folder_links_it_and_skips_hidden_and_package_files ... ok
 test locating_a_folder_moves_its_items_and_restamps_relative_paths ... ok
 test sync_folders_at_open_adds_new_files_and_removes_deleted_unused_ones ... ok
 
-test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 
      Running tests/integration.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-editor/299dc5d27d2dca9a/out/integration-299dc5d27d2dca9a)
 
 running 10 tests
 test composed_export_options_from_export_settings ... ok
 test composed_export_cancel_leaves_no_output_or_temp_files ... ok
-test preview_shows_a_dissolve_midpoint ... ok
 test preview_shows_a_lut_look ... ok
+test preview_shows_a_dissolve_midpoint ... ok
 test preview_shows_a_grade_change ... ok
 test preview_shows_title_text ... ok
 test composed_export_aligns_audio_to_the_video_frame_count ... ok
@@ -741,37 +740,37 @@ test preview_shows_freeze_and_speed ... ok
 test composed_export_range_and_overwrite_guards ... ok
 test composed_export_e2e_vertical_loudness_and_preview_parity ... ok
 
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.00s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.06s
 
      Running tests/interaction.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-editor/fc555018efb55289/out/interaction-fc555018efb55289)
 
 running 39 tests
 test gain_line_values_round_trip_and_land_where_the_original_puts_them ... ok
 test hit_target_knows_its_clip ... ok
-test caption_row_offsets_the_layout_by_its_row_and_gap ... ok
-test clip_rect_is_start_to_end_on_its_rows_band ... ok
-test hit_test_at_a_seam_belongs_to_the_clip_that_starts_there ... ok
-test fade_handles_stay_inside_the_clip ... ok
-test for_timeline_clamps_zoom_and_row_height_like_set_view ... ok
 test edit_points_are_the_sorted_unique_clip_edges_markers_and_zero ... ok
+test caption_row_offsets_the_layout_by_its_row_and_gap ... ok
 test hit_test_fade_dots_only_when_set_in_the_top_of_a_wide_enough_clip ... ok
+test for_timeline_clamps_zoom_and_row_height_like_set_view ... ok
+test fade_handles_stay_inside_the_clip ... ok
+test hit_test_at_a_seam_belongs_to_the_clip_that_starts_there ... ok
+test clip_rect_is_start_to_end_on_its_rows_band ... ok
 test hit_test_in_the_ruler_prefers_playhead_then_marker_then_range_edge ... ok
 test hit_test_never_hits_locked_tracks_and_reports_lanes_elsewhere ... ok
 test hit_test_over_a_clip_finds_body_edges_gain_and_fade_dots ... ok
 test hit_test_reports_the_caption_row_before_the_tracks ... ok
 test hit_test_takes_the_first_clip_in_document_order ... ok
 test marker_hit_measures_wide_characters_as_two_cells ... ok
-test apply_click_selects_the_linked_group_with_shift_add_and_remove ... ok
-test marquee_takes_unlocked_clips_it_touches_and_their_links ... ok
-test rect_contains_is_half_open_at_the_max_edges ... ok
-test retain_existing_drops_gone_clips_and_duplicates ... ok
-test row_at_follows_the_lanes ... ok
-test rows_follow_the_original_layout ... ok
 test cut_at_snaps_the_blade_and_refuses_within_half_a_frame_of_an_edge ... ok
+test rect_contains_is_half_open_at_the_max_edges ... ok
+test marquee_takes_unlocked_clips_it_touches_and_their_links ... ok
+test apply_click_selects_the_linked_group_with_shift_add_and_remove ... ok
 test a_grabbed_clip_that_disappears_invalidates_the_pending_edit ... ok
+test row_at_follows_the_lanes ... ok
 test no_usable_frame_rate_snaps_nothing_and_never_divides_by_zero ... ok
-test selectable_group_expands_links_and_drops_locked_tracks ... ok
+test retain_existing_drops_gone_clips_and_duplicates ... ok
+test rows_follow_the_original_layout ... ok
 test scrub_time_snaps_to_targets_or_the_frame_grid_and_clamps_at_zero ... ok
+test selectable_group_expands_links_and_drops_locked_tracks ... ok
 test snap_takes_the_nearest_target_within_eight_pixels ... ok
 test snap_targets_are_zero_markers_in_out_and_clip_edges ... ok
 test sticky_trim_ignores_neighbours_and_applies_nothing ... ok
@@ -791,19 +790,52 @@ test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
      Running tests/media_ops.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-editor/a66db1c21537ae0e/out/media_ops-a66db1c21537ae0e)
 
 running 4 tests
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x767ed08c80] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x767ed08f00] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x767ed08c80] moov atom not found
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x767ed08f00] moov atom not found
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x767ecf8c80] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x767ecf9400] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x767ecf9400] moov atom not found
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x767ecf8c80] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7bcec38a00] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7bcec38a00] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7bcec3b480] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[aac @ 0x7bcf046a00] Input buffer exhausted before END element found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7bcec3b480] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7bced59e00] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7bced59e00] moov atom not found
+[h264 @ 0x7bcf044000] Invalid NAL unit size (1363482368 > 6041).
+[h264 @ 0x7bcf044000] missing picture in access unit with size 6045
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7bceda5900] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7bceda5900] moov atom not found
+[h264 @ 0x7bcf044000] Invalid NAL unit size (1363482368 > 6041).
+[h264 @ 0x7bcf044000] Error splitting the input into NAL units.
+[h264 @ 0x7bcf044000] Invalid NAL unit size (1114589973 > 1664).
+[h264 @ 0x7bcf044000] missing picture in access unit with size 1668
 test linked_folders_hide_removed_files_and_prune_when_empty ... ok
+[h264 @ 0x7bcf044000] Invalid NAL unit size (1114589973 > 1664).
+[h264 @ 0x7bcf044000] Error splitting the input into NAL units.
+[h264 @ 0x7bcf044000] Invalid NAL unit size (-1049463279 > 1571).
+[h264 @ 0x7bcf044000] missing picture in access unit with size 1575
+[h264 @ 0x7bcf044000] Invalid NAL unit size (-1049463279 > 1571).
+[h264 @ 0x7bcf044000] Error splitting the input into NAL units.
+[h264 @ 0x7bcf044000] Invalid NAL unit size (536040166 > 2067).
+[h264 @ 0x7bcf044000] missing picture in access unit with size 2071
+[h264 @ 0x7bcf044000] Invalid NAL unit size (536040166 > 2067).
+[h264 @ 0x7bcf044000] Error splitting the input into NAL units.
+[h264 @ 0x7bcf044000] Invalid NAL unit size (-2009628986 > 2000).
+[h264 @ 0x7bcf044000] missing picture in access unit with size 2004
+[h264 @ 0x7bcf044000] Invalid NAL unit size (-2009628986 > 2000).
+[h264 @ 0x7bcf044000] Error splitting the input into NAL units.
+[h264 @ 0x7bcf044000] Invalid NAL unit size (1325400071 > 2045).
+[h264 @ 0x7bcf044000] missing picture in access unit with size 2049
+[h264 @ 0x7bcf044000] Invalid NAL unit size (1325400071 > 2045).
+[h264 @ 0x7bcf044000] Error splitting the input into NAL units.
+[h264 @ 0x7bcf044000] Invalid NAL unit size (-892976093 > 1846).
+[h264 @ 0x7bcf044000] missing picture in access unit with size 1850
+[h264 @ 0x7bcf044000] Invalid NAL unit size (-892976093 > 1846).
+[h264 @ 0x7bcf044000] Error splitting the input into NAL units.
+[h264 @ 0x7bcf044000] Invalid NAL unit size (2059250868 > 2185).
+[h264 @ 0x7bcf044000] missing picture in access unit with size 2189
+[h264 @ 0x7bcf044000] Invalid NAL unit size (2059250868 > 2185).
+[h264 @ 0x7bcf044000] Error splitting the input into NAL units.
 test removing_an_asset_takes_its_clips_and_undo_brings_everything_back ... ok
 test renaming_removing_and_ducking_tracks_are_undoable ... ok
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x767eca4000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x767eca4000] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7bced58000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7bced58000] moov atom not found
 test reloading_assets_refreshes_metadata_and_fits_shorter_clips ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
@@ -813,18 +845,18 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 1 test
 test playback_reports_the_player_error_or_runs_the_live_engine ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 
      Running tests/project_files.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-editor/7a0a4a64b2013b7e/out/project_files-7a0a4a64b2013b7e)
 
 running 8 tests
-test relink_refuses_a_wrong_kind_or_unreadable_file_without_changing_anything ... ok
 test a_failed_save_does_not_stamp_the_in_memory_project ... ok
+test relink_refuses_a_wrong_kind_or_unreadable_file_without_changing_anything ... ok
 test missing_assets_finds_lost_media_and_relink_restores_it_as_one_step ... ok
+test open_leaves_a_path_alone_when_the_file_is_still_where_it_was_saved ... ok
+test saving_is_atomic_and_a_failed_save_leaves_the_old_file_alone ... ok
 test save_writes_relative_paths_and_open_round_trips ... ok
 test a_project_folder_moved_as_a_whole_finds_its_media_again ... ok
-test saving_is_atomic_and_a_failed_save_leaves_the_old_file_alone ... ok
-test open_leaves_a_path_alone_when_the_file_is_still_where_it_was_saved ... ok
 test relative_save_resolves_beside_the_project_file_and_open_from_the_current_folder ... ok
 
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
@@ -832,34 +864,34 @@ test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running tests/session.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-editor/fd338128f19b312e/out/session-fd338128f19b312e)
 
 running 20 tests
-test marker_edits_share_live_undo_steps_and_refuse_bad_times ... ok
 test clear_in_out_clears_both_as_one_undo_step ... ok
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7724c39180] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7724c39180] moov atom not found
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7724cade00] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7724cade00] moov atom not found
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7724cac500] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7724cac500] moov atom not found
+test marker_edits_share_live_undo_steps_and_refuse_bad_times ... ok
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x79af158f00] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x79af158f00] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x79af40e300] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x79af40e300] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x79af184f00] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x79af184f00] moov atom not found
 test importing_a_file_already_in_the_library_adds_nothing ... ok
 test importing_the_same_file_twice_in_one_call_adds_it_once ... ok
 test append_targets_tracks_by_index_and_refuses_what_is_not_there ... ok
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7724c3b200] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
-[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7724c3b200] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x79af187480] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x79af187480] moov atom not found
 test times_that_overflow_the_frame_grid_are_refused_and_saves_stay_readable ... ok
 test relink_refreshes_missing_assets_immediately ... ok
-test append_puts_video_on_v1_and_its_sound_on_a1 ... ok
-test refused_edits_leave_the_document_untouched ... ok
 test import_separates_readable_files_from_unreadable_ones ... ok
-test full_parity_edits_are_one_step_each ... ok
-test markers_points_and_switches_follow_the_original ... ok
 test every_edit_is_one_labelled_undo_step_and_sets_the_dirty_flag ... ok
+test markers_points_and_switches_follow_the_original ... ok
 test edits_that_change_nothing_record_no_step ... ok
+test full_parity_edits_are_one_step_each ... ok
+test refused_edits_leave_the_document_untouched ... ok
+test append_puts_video_on_v1_and_its_sound_on_a1 ... ok
 test split_on_a_locked_track_is_refused ... ok
 test trim_group_is_all_or_nothing_on_limits_and_locks ... ok
-test trim_group_trims_linked_clips_together_as_one_undo_step ... ok
-test undo_and_redo_walk_the_steps_back_and_forth ... ok
-test validated_setters_refuse_bad_numbers_and_keep_state ... ok
 test trim_refuses_to_overlap_a_neighbour_or_leave_less_than_a_frame ... ok
+test trim_group_trims_linked_clips_together_as_one_undo_step ... ok
+test validated_setters_refuse_bad_numbers_and_keep_state ... ok
+test undo_and_redo_walk_the_steps_back_and_forth ... ok
 
 test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 
@@ -873,14 +905,14 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running tests/visuals.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-editor/36e1f9478d3982f5/out/visuals-36e1f9478d3982f5)
 
 running 9 tests
-test a_failed_job_is_reported_once_and_not_retried_for_the_same_request ... ok
 test a_later_success_of_the_same_kind_clears_the_last_job_error ... ok
+test a_failed_job_is_reported_once_and_not_retried_for_the_same_request ... ok
 test requesting_other_waveform_peaks_replaces_the_cached_waveform ... ok
 test a_thumbnail_asked_for_smaller_first_is_replaced_by_a_wider_request ... ok
 test repeated_requests_are_coalesced_to_the_newest ... ok
 test the_still_frame_follows_the_latest_request ... ok
-test dropping_the_editor_takes_no_longer_than_the_shutdown_budget ... ok
 test a_trim_makes_the_stale_strip_go_and_the_clip_may_ask_again ... ok
+test dropping_the_editor_takes_no_longer_than_the_shutdown_budget ... ok
 test poll_jobs_collects_posters_strips_and_waveforms ... ok
 
 test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
@@ -892,27 +924,27 @@ test audio::tests::render_audio_rejects_non_48k_stereo_plans ... ok
 test audio::tests::parses_fade_curves_and_voice_isolation ... ok
 test audio::tests::parses_the_original_eq_json_and_clamps ... ok
 test error::tests::display_names_the_clip_and_the_reason ... ok
-test error::tests::display_of_ffmpeg_failure_carries_command_and_stderr ... ok
+test audio::tests::pcm24_wav_writer_makes_a_well_formed_24bit_wav ... ok
 test ffmpeg::tests::ffprobe_sibling_keeps_the_executable_suffix ... ok
+test audio::tests::wav_writer_makes_a_well_formed_float_wav ... ok
 test ffmpeg::tests::probe_summary_parses_shapes ... ok
 test ffmpeg::tests::rational_parsing_rejects_zero_denominator ... ok
 test ffmpeg::tests::relative_path_entries_are_dropped ... ok
 test ffmpeg::tests::unix_candidates_keep_the_original_order_and_no_exe_suffix ... ok
 test ffmpeg::tests::windows_candidates_look_for_exe_beside_the_program_and_on_path ... ok
 test options::tests::containers_resolve_from_extension ... ok
-test audio::tests::wav_writer_makes_a_well_formed_float_wav ... ok
-test audio::tests::pcm24_wav_writer_makes_a_well_formed_24bit_wav ... ok
 test options::tests::crops_and_canvas_follow_the_original_reframe_maths ... ok
 test options::tests::quality_tier_mapping_is_one_table_for_planner_and_renderer ... ok
 test options::tests::render_size_matches_the_original_shapes ... ok
+test paths::tests::same_path_missing_targets_compare_parent_and_name ... ok
 test run::tests::cancel_flag_read_round_trips ... ok
 test run::tests::duration_math_for_progress ... ok
 test run::tests::progress_line_rejects_non_numeric_stamps ... ok
 test run::tests::progress_lines_parse_all_three_shapes ... ok
-test paths::tests::same_path_missing_targets_compare_parent_and_name ... ok
-test tests::shell_placeholder_still_reports ... ok
 test paths::tests::hard_links_and_symlinks_name_the_same_file ... ok
+test tests::shell_placeholder_still_reports ... ok
 test audio::tests::pcm24_writer_streams_identically_and_checks_sizes ... ok
+test error::tests::display_of_ffmpeg_failure_carries_command_and_stderr ... ok
 test audio::tests::pcm24_writer_handles_partial_frames_and_rejects_overflow ... ok
 test run::tests::wait_on_reports_spawn_failure_as_error ... ok
 test audio::tests::render_audio_wav_pcm24_streams_the_mix_and_is_cancellable ... ok
@@ -926,8 +958,8 @@ test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
      Running tests/audio_export.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-export/d484e2b967aa9980/out/audio_export-d484e2b967aa9980)
 
 running 9 tests
-test square_and_left_anchored_reframe_crops_are_planned ... ok
 test video_frames_use_global_rounding_and_clip_relative_fades ... ok
+test square_and_left_anchored_reframe_crops_are_planned ... ok
 test audio_mix_plan_carries_eq_duck_curves_and_speed ... ok
 test failure_and_cancel_leave_no_side_wav_or_output ... ok
 test pure_audio_timeline_exports_as_black_video_plus_audio ... ok
@@ -936,7 +968,7 @@ test loudness_target_and_vertical_reframe_export_hits_minus_14_lufs ... ok
 test mov_mkv_and_webm_containers_export_with_the_right_codecs ... ok
 test mute_solo_and_duck_change_the_exported_loudness ... ok
 
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.34s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.36s
 
      Running tests/codec_quality.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-export/834baf3d00845d43/out/codec_quality-834baf3d00845d43)
 
@@ -944,53 +976,53 @@ running 2 tests
 test webm_vp9_args_follow_the_tier_and_the_keyframe_interval ... ok
 test quality_tiers_drive_the_encoders_rate_control_in_the_planner ... ok
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
 
      Running tests/export_run.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-export/8fc7564b5c9bdab0/out/export_run-8fc7564b5c9bdab0)
 
 running 7 tests
 test a_failed_run_does_not_destroy_an_existing_target ... ok
+test a_failed_run_reports_ffmpeg_and_cleans_its_output ... ok
 test stream_copy_preserves_duration_and_codecs ... ok
 test an_hevc_source_stream_copies_with_the_hvc1_tag ... ok
-test a_failed_run_reports_ffmpeg_and_cleans_its_output ... ok
 test cancellation_kills_removes_and_leaves_no_orphan ... ok
 test progress_is_monotonic_and_reaches_the_end ... ok
 test reencode_makes_the_timeline_length_with_sound ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.38s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.39s
 
      Running tests/plan.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-export/681019af811af001/out/plan-681019af811af001)
 
 running 27 tests
 test a_broken_ffmpeg_path_is_reported ... ok
 test muted_clip_is_skipped_by_the_audio_plan_and_typed_eq_has_no_legacy_fallback ... ok
-test gpl_libx264_alone_is_not_an_acceptable_h264_fallback ... ok
 test a_head_or_tail_trim_reencodes ... ok
-test muted_audio_tracks_are_skipped ... ok
-test a_solo_elsewhere_silences_the_rest ... ok
 test ffprobe_reads_generated_fixtures ... ok
 test one_untrimmed_clip_stream_copies ... ok
-test unsupported_no_clips_at_all ... ok
+test a_solo_elsewhere_silences_the_rest ... ok
+test muted_audio_tracks_are_skipped ... ok
 test gain_and_fades_land_in_the_audio_filter ... ok
-test a_gap_becomes_a_black_input ... ok
-test unsupported_missing_asset_file ... ok
+test unsupported_no_clips_at_all ... ok
 test an_independent_audio_clip_mixes_in ... ok
+test gpl_libx264_alone_is_not_an_acceptable_h264_fallback ... ok
+test unsupported_missing_asset_file ... ok
 test unsupported_freeze_frame ... ok
 test unsupported_empty_range ... ok
-test unsupported_reversed ... ok
-test unsupported_overlapping_video ... ok
-test in_out_range_carries_through ... ok
 test unsupported_hdr_project ... ok
+test in_out_range_carries_through ... ok
+test a_gap_becomes_a_black_input ... ok
 test unsupported_reversed_from ... ok
+test unsupported_overlapping_video ... ok
+test unsupported_reversed ... ok
 test unsupported_speed_ramp ... ok
+test unsupported_text_solid_image ... ok
 test unsupported_speed ... ok
+test unsupported_transition ... ok
+test three_sequential_clips_concat_and_mix ... ok
 test without_videotoolbox_the_plan_falls_back_to_libopenh264 ... ok
 test with_no_usable_encoder_the_plan_refuses ... ok
-test unsupported_transition ... ok
-test unsupported_text_solid_image ... ok
-test three_sequential_clips_concat_and_mix ... ok
 
-test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s
 
      Running tests/streaming_audio.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-export/d23cf9d9eeb4e105/out/streaming_audio-d23cf9d9eeb4e105)
 
@@ -1005,7 +1037,7 @@ test streaming_render_matches_the_legacy_render_for_limiter_compressed_and_voice
 test streaming_render_matches_the_legacy_render_for_long_compressed_and_voice_clips ... ok
 test streaming_render_matches_the_whole_buffer_render_for_pcm_sources ... ok
 
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.40s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.35s
 
      Running tests/streaming_audio_memory.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-export/5d423a4a1d275e38/out/streaming_audio_memory-5d423a4a1d275e38)
 
@@ -1017,7 +1049,7 @@ test ten_minute_compressed_two_track_export_stays_bounded ... ignored
 test thirty_minute_compressed_two_track_export_stays_bounded ... ignored
 test audio_export_peak_memory_is_bounded_and_does_not_grow_with_duration ... ok
 
-test result: ok. 1 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 6.66s
+test result: ok. 1 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 6.71s
 
      Running tests/streaming_clip_budget.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-export/83cc366f8855ef98/out/streaming_clip_budget-83cc366f8855ef98)
 
@@ -1030,9 +1062,9 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-magic/fe1425b9212d938e/out/editroom_magic-fe1425b9212d938e)
 
 running 84 tests
-test brain::tests::english_request_reads_duration_frame_music_and_title ... ok
-test brain::tests::a_chinese_range_prompt_reads_the_span_and_remove ... ok
 test brain::tests::chinese_request_reads_every_field ... ok
+test brain::tests::a_chinese_range_prompt_reads_the_span_and_remove ... ok
+test brain::tests::english_request_reads_duration_frame_music_and_title ... ok
 test brain::tests::cannot_do_is_reported_not_guessed ... ok
 test brain::tests::grade_and_zoom_words_are_understood ... ok
 test brain::tests::marker_remove_mute_loudness_and_freeze_parse ... ok
@@ -1042,77 +1074,77 @@ test cli::tests::parse_args_reads_the_documented_flags ... ok
 test cli::tests::apply_needs_save_or_export ... ok
 test cli::tests::providers_list_has_local_and_keeps_remote_off_by_default ... ok
 test brain::tests::named_assets_finds_mentions_and_file_names ... ok
-test draft::tests::a_failed_edit_leaves_the_project_untouched_and_prechecks_place ... ok
 test draft::tests::a_blade_without_a_piece_id_for_a_named_clip_is_an_error ... ok
+test draft::tests::a_failed_edit_leaves_the_project_untouched_and_prechecks_place ... ok
 test draft::tests::a_failing_step_leaves_the_document_untouched ... ok
 test draft::tests::an_added_marker_on_top_of_an_existing_one_is_a_clear_error ... ok
 test draft::tests::fingerprint_ignores_ids_but_not_content ... ok
 test draft::tests::place_overwrites_and_blade_splits_with_pieces ... ok
-test draft::tests::trim_tail_then_remove_cuts_to_length ... ok
 test draft::tests::draft_undo_redo_walks_whole_calls ... ok
 test draft::tests::a_plan_applies_atomically_and_undoes_in_one_step ... ok
+test draft::tests::trim_tail_then_remove_cuts_to_length ... ok
 test history::tests::adding_puts_the_prompt_first_once_and_caps_at_20 ... ok
 test history::tests::the_default_path_honours_the_override ... ok
-test draft::tests::grade_look_transition_title_zoom_and_frame_land_in_the_document ... ok
 test history::tests::the_home_directory_is_userprofile_on_windows_and_home_elsewhere ... ok
 test history::tests::the_state_folder_follows_the_platform ... ok
+test draft::tests::grade_look_transition_title_zoom_and_frame_land_in_the_document ... ok
 test http::tests::a_real_http_error_status_is_returned_not_thrown ... ok
 test http::tests::chunked_responses_are_decoded ... ok
 test apply::tests::loudness_targets_are_validated_before_anything_changes ... ok
 test http::tests::invalid_urls_and_headers_are_refused_before_connecting ... ok
-test http::tests::local_and_loopback_endpoints_are_recognised_and_metadata_is_not_local ... ok
-test apply::tests::previously_unsupported_steps_apply_through_the_editor ... ok
-test apply::tests::place_and_blade_map_the_plan_ids ... ok
 test apply::tests::supported_steps_apply_through_the_editor_as_one_undo_step ... ok
+test apply::tests::previously_unsupported_steps_apply_through_the_editor ... ok
+test http::tests::local_and_loopback_endpoints_are_recognised_and_metadata_is_not_local ... ok
 test apply::tests::move_speed_ramp_freeze_transition_zoom_mute_relayout_inout_loudness_apply ... ok
-test apply::tests::a_title_place_type_and_fades_apply_and_undo_as_one_step ... ok
-test ir::tests::a_non_finite_number_is_refused ... ok
 test ir::tests::a_plan_waiting_for_a_later_step_is_invalid ... ok
+test ir::tests::a_non_finite_number_is_refused ... ok
 test ir::tests::ease_curves_hit_their_ends ... ok
-test http::tests::post_json_sends_headers_and_reads_the_body ... ok
+test apply::tests::a_title_place_type_and_fades_apply_and_undo_as_one_step ... ok
+test apply::tests::place_and_blade_map_the_plan_ids ... ok
 test ir::tests::seeded_random_is_repeatable ... ok
-test history::tests::a_corrupt_history_file_is_reported ... ok
+test http::tests::post_json_sends_headers_and_reads_the_body ... ok
 test mentions::tests::a_chinese_span_does_not_panic_on_a_multibyte_look_back ... ok
+test history::tests::a_corrupt_history_file_is_reported ... ok
 test mentions::tests::a_name_must_end_at_a_word_boundary ... ok
 test mentions::tests::clip_marker_and_folder_mentions_are_found ... ok
 test mentions::tests::media_and_keyword_mentions_are_found ... ok
-test mentions::tests::pointers_sort_selection_and_read_range ... ok
 test mentions::tests::quoted_words_handles_every_quote_style ... ok
+test mentions::tests::pointers_sort_selection_and_read_range ... ok
 test mentions::tests::spans_need_introducers_for_unit_times ... ok
 test mentions::tests::times_parse_clocks_and_units ... ok
 test planner::tests::empty_or_nonsense_requests_give_clear_errors ... ok
-test ir::tests::plan_round_trips_and_validates ... ok
-test planner::tests::a_marker_mention_names_a_time_for_a_split_and_markers_parse ... ok
 test planner::tests::a_chinese_range_remove_does_not_panic_and_removes_the_range ... ok
 test planner::tests::pace_tightens_the_edit ... ok
-test planner::tests::pointed_edits_target_the_selected_clip ... ok
-test planner::tests::reorder_swaps_named_shots ... ok
-test ir::tests::edits_round_trip_through_json ... ok
+test planner::tests::a_marker_mention_names_a_time_for_a_split_and_markers_parse ... ok
 test planner::tests::english_prompt_cuts_and_adds_title_and_music ... ok
+test ir::tests::plan_round_trips_and_validates ... ok
+test planner::tests::pointed_edits_target_the_selected_clip ... ok
+test ir::tests::edits_round_trip_through_json ... ok
+test planner::tests::reorder_swaps_named_shots ... ok
 test planner::tests::pointing_at_a_named_clip_and_removing_it_closes_the_gap ... ok
-test planner::tests::auto_plan_builds_a_new_cut_from_the_library ... ok
 test preview::tests::each_edit_describes_its_action_target_and_parameters ... ok
 test preview::tests::preview_of_a_real_plan_has_one_line_per_step ... ok
+test planner::tests::auto_plan_builds_a_new_cut_from_the_library ... ok
 test provider::tests::a_plan_waiting_for_a_later_step_is_rejected ... ok
-test planner::tests::zoom_and_freeze_use_the_clip_under_the_playhead ... ok
 test planner::tests::split_at_time_and_marker_and_loudness_work ... ok
+test planner::tests::zoom_and_freeze_use_the_clip_under_the_playhead ... ok
 test provider::tests::an_unknown_edit_op_in_a_plan_is_an_error ... ok
+test provider::tests::a_missing_content_field_is_reported ... ok
 test provider::tests::a_provider_http_error_is_reported_with_its_status_and_the_key_redacted ... ok
 test planner::tests::the_evidence_prompt_plans_cut_vertical_music_title_and_dissolve ... ok
-test provider::tests::a_missing_content_field_is_reported ... ok
 test provider::tests::an_invalid_plan_json_from_a_provider_is_an_error ... ok
-test provider::tests::remote_providers_are_off_by_default_and_local_endpoints_need_no_remote_flag ... ok
-test provider::tests::plain_http_is_refused_for_keys_outside_loopback_without_the_explicit_switch ... ok
-test provider::tests::local_rules_implements_the_provider_trait ... ok
-test provider::tests::anthropic_compat_sends_the_request_and_parses_text_blocks ... ok
 test provider::tests::a_local_endpoint_never_receives_the_provider_env_key ... ok
+test provider::tests::plain_http_is_refused_for_keys_outside_loopback_without_the_explicit_switch ... ok
+test provider::tests::remote_providers_are_off_by_default_and_local_endpoints_need_no_remote_flag ... ok
+test provider::tests::anthropic_compat_sends_the_request_and_parses_text_blocks ... ok
 test provider::tests::the_default_https_providers_work_when_remote_is_enabled_with_a_key ... ok
+test provider::tests::local_rules_implements_the_provider_trait ... ok
 test provider::tests::the_folder_mention_summary_never_carries_the_absolute_path ... ok
 test provider::tests::openai_compat_sends_the_request_and_parses_the_plan ... ok
 test provider::tests::a_settings_file_remote_switch_still_needs_the_environment_key ... ok
 test provider::tests::the_settings_file_holds_the_magic_switches_and_hot_reloads ... ok
-test history::tests::a_history_round_trips_through_a_file ... ok
 test http::tests::https_urls_are_validated_and_routed_to_the_tls_client ... ok
+test history::tests::a_history_round_trips_through_a_file ... ok
 test http::tests::a_slow_drip_response_hits_the_total_deadline ... ok
 
 test result: ok. 84 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
@@ -1128,18 +1160,18 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 1 test
 test magic_composed_export_draws_captions_and_honours_hidden ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.90s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.67s
 
      Running tests/cli.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-magic/11979bb8aee9d468/out/cli-11979bb8aee9d468)
 
 running 8 tests
 test providers_json_keeps_remote_off_by_default ... ok
 test the_remote_env_switch_is_gone_and_the_settings_file_reports_it ... ok
+test an_unintelligible_request_fails_with_a_clear_message_and_exit_1 ... ok
 test dry_run_prints_the_plan_and_changes_nothing ... ok
 test apply_without_save_or_export_is_a_usage_error_and_changes_nothing ... ok
-test an_unintelligible_request_fails_with_a_clear_message_and_exit_1 ... ok
-test a_length_and_frame_request_makes_a_vertical_cut ... ok
 test apply_saves_the_edited_project_as_one_undo_step ... ok
+test a_length_and_frame_request_makes_a_vertical_cut ... ok
 test usage_errors_exit_2_and_missing_files_exit_1 ... ok
 
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
@@ -1147,41 +1179,41 @@ test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-mcp/fa532d3135052f79/out/editroom_mcp-fa532d3135052f79)
 
 running 74 tests
+test analysis::tests::mono_resample_averages_channels_and_keeps_the_span ... ok
 test cli::tests::parse_project_maps_new_and_paths ... ok
 test download::tests::civil_dates_match_the_calendar ... ok
-test analysis::tests::mono_resample_averages_channels_and_keeps_the_span ... ok
 test analysis::tests::cached_transcript_show_words_match_every_word ... ok
 test cli::tests::usage_errors_return_exit_code_2 ... ok
 test download::tests::extension_follows_link_then_name_then_mime ... ok
-test download::tests::opening_sources_txt_appends_to_a_plain_file ... ok
-test download::tests::opening_sources_txt_refuses_a_directory ... ok
 test download::tests::https_to_local_private_and_link_local_addresses_is_refused ... ok
-test download::tests::names_are_cleaned_and_made_unique ... ok
-test download::tests::pinned_resolver_answers_only_the_validated_host ... ok
+test download::tests::opening_sources_txt_appends_to_a_plain_file ... ok
 test download::tests::http_localhost_whose_lookups_leave_loopback_is_refused ... ok
+test download::tests::opening_sources_txt_refuses_a_directory ... ok
+test download::tests::pinned_resolver_answers_only_the_validated_host ... ok
+test download::tests::names_are_cleaned_and_made_unique ... ok
 test download::tests::opening_sources_txt_refuses_a_link_swapped_in_after_the_precheck ... ok
-test download::tests::sources_txt_refuses_a_symlink ... ok
 test download::tests::sources_txt_sanitizes_control_characters ... ok
-test download::tests::opening_sources_txt_refuses_a_fifo_without_blocking ... ok
+test download::tests::sources_txt_refuses_a_symlink ... ok
 test download::tests::url_guard_accepts_public_https_and_loopback_http ... ok
-test analysis::tests::notes_round_trip_by_path ... ok
-test download::tests::a_redirect_to_plain_http_outside_loopback_is_refused_without_connecting ... ok
+test download::tests::opening_sources_txt_refuses_a_fifo_without_blocking ... ok
 test download::tests::a_redirect_to_a_private_https_address_is_refused ... ok
+test download::tests::a_redirect_to_plain_http_outside_loopback_is_refused_without_connecting ... ok
 test download::tests::a_declared_body_over_the_size_cap_is_refused ... ok
-test download::tests::the_connection_is_pinned_to_the_validated_addresses_even_if_the_answers_change ... ok
 test download::tests::an_ipv6_literal_loopback_url_connects_through_the_pinned_resolver ... ok
 test download::tests::a_redirect_within_loopback_is_followed_through_a_pinned_agent ... ok
-test download::tests::redirect_loops_stop_after_five_hops ... ok
+test download::tests::the_connection_is_pinned_to_the_validated_addresses_even_if_the_answers_change ... ok
 test engine::tests::clips_sort_by_numeric_track_index_not_track_name_spelling ... ok
+test analysis::tests::notes_round_trip_by_path ... ok
+test download::tests::redirect_loops_stop_after_five_hops ... ok
 test engine::tests::helper_parsers_and_json_shapes ... ok
 test engine::tests::import_media_folder_refuses_nesting_deeper_than_32_levels ... ok
-test engine::tests::add_clip_validates_before_importing_and_rolls_back_on_failure ... ok
 test engine::tests::import_media_folder_skips_hidden_files_and_packages ... ok
+test engine::tests::add_clip_validates_before_importing_and_rolls_back_on_failure ... ok
+test engine::tests::import_media_folder_reports_unreadable_subfolders_in_warnings ... ok
 test engine::tests::add_clip_by_path_imports_first_and_chains_its_undo_labels ... ok
 test engine::tests::dirty_project_needs_force_to_open_another ... ok
-test engine::tests::import_media_folder_reports_unreadable_subfolders_in_warnings ... ok
 test engine::tests::search_media_shows_matches_paths_and_reports_degradation ... ok
-test engine::tests::export_of_an_empty_timeline_reports_failure_without_panicking ... ok
+test engine::tests::auto_save_target_guard_refuses_media_and_bad_extension ... ok
 test http::tests::head_parsing_rejects_bad_requests_and_normalises_headers ... ok
 test http::tests::host_allows_only_loopback_names_and_numeric_ports ... ok
 test http::tests::origin_allows_absent_loopback_and_refuses_web_pages ... ok
@@ -1192,27 +1224,27 @@ test protocol::tests::initialize_negotiates_versions_and_mints_a_session ... ok
 test protocol::tests::notification_without_id_gets_no_body_and_status_202 ... ok
 test protocol::tests::ping_and_empty_lists_answer_like_the_original ... ok
 test protocol::tests::session_id_is_echoed_on_later_replies ... ok
-test engine::tests::auto_save_target_guard_refuses_media_and_bad_extension ... ok
+test engine::tests::default_add_text_never_trims_v1_and_image_durations_are_not_capped_to_five_seconds ... ok
 test protocol::tests::tools_call_wraps_results_and_errors_in_content ... ok
 test protocol::tests::tools_list_returns_the_registry ... ok
 test protocol::tests::unknown_method_is_32601_and_bad_requests_are_32600 ... ok
-test protocol::tests::the_session_table_is_bounded ... ok
 test settings::tests::a_damaged_file_is_reported_not_replaced ... ok
+test engine::tests::export_of_an_empty_timeline_reports_failure_without_panicking ... ok
+test protocol::tests::the_session_table_is_bounded ... ok
+test settings::tests::defaults_apply_without_a_file_and_port_is_writable_but_download_is_not ... ok
 test settings::tests::set_refuses_unknown_keys_and_wrong_types ... ok
-test engine::tests::default_add_text_never_trims_v1_and_image_durations_are_not_capped_to_five_seconds ... ok
 test settings::tests::the_download_gate_is_hot_reloaded_from_the_settings_file ... ok
 test tools::tests::every_definition_has_a_name_schema_and_annotations ... ok
 test tools::tests::required_fields_exist_in_properties ... ok
-test settings::tests::defaults_apply_without_a_file_and_port_is_writable_but_download_is_not ... ok
 test tools::tests::tool_names_are_unique_and_cover_the_required_set ... ok
 test engine::tests::export_guard_refuses_project_media_and_symlink_targets ... ok
 test util::tests::tilde_expands_against_the_platform_home_only ... ok
-test util::tests::paths_equal_case_folds_on_case_insensitive_volumes ... ok
 test util::tests::paths_equal_handles_relative_spelling_and_missing_targets ... ok
+test worker::tests::a_panicking_handler_becomes_an_error_and_the_worker_survives ... ok
 test worker::tests::calls_after_shutdown_are_stopped ... ok
 test worker::tests::calls_are_serial_and_results_come_back ... ok
-test worker::tests::a_panicking_handler_becomes_an_error_and_the_worker_survives ... ok
 test engine::tests::shutdown_saves_a_dirty_project_to_the_auto_save_path ... ok
+test util::tests::paths_equal_case_folds_on_case_insensitive_volumes ... ok
 test util::tests::paths_equal_resolves_symlinks_and_hard_links ... ok
 test engine::tests::open_project_clears_the_auto_save_target ... ok
 test worker::tests::shutdown_sets_the_cancel_flag_so_an_inflight_call_stops_quickly ... ok
@@ -1222,7 +1254,7 @@ test engine::tests::audio_export_runs_as_a_job_and_echoes_only_effective_setting
 test worker::tests::a_call_not_taken_in_time_is_busy_and_never_runs ... ok
 test engine::tests::wav_flow_edit_markers_history_save_open ... ok
 
-test result: ok. 74 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+test result: ok. 74 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
 
      Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-mcp/3d5a0092c7902443/out/editroom_mcp-3d5a0092c7902443)
 
@@ -1235,21 +1267,21 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 1 test
 test get_frame_draws_captions_and_hides_them_with_the_track ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.85s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.90s
 
      Running tests/flow.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-mcp/2dde283289512ecd/out/flow-2dde283289512ecd)
 
 running 1 test
 test full_edit_sequence_import_add_split_trim_marker_undo_redo_save_export ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.39s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.29s
 
      Running tests/http.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-mcp/64cb4915e39d41ee/out/http-64cb4915e39d41ee)
 
 running 9 tests
 test unauthenticated_origin_check_blocks_browser_style_requests_before_body_read ... ok
-test concurrent_requests_are_served_one_at_a_time_without_errors ... ok
 test the_worker_busy_timeout_turns_away_a_call_that_never_starts ... ok
+test concurrent_requests_are_served_one_at_a_time_without_errors ... ok
 test oversized_headers_and_bodies_are_refused ... ok
 test handshake_tools_list_and_get_project_over_http ... ok
 test methods_paths_and_framing ... ok
@@ -1264,29 +1296,29 @@ test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 4 tests
 test stdio_bridge_refuses_an_oversized_line_and_keeps_serving ... ok
 test stdio_bridge_answers_requests_and_saves ... ok
-test stdio_bridge_keeps_stdout_protocol_only_on_usage_errors ... ok
 test stdio_bridge_fails_cleanly_on_a_missing_project ... ok
+test stdio_bridge_keeps_stdout_protocol_only_on_usage_errors ... ok
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 
      Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-media/19f96bd76bc35d5f/out/editroom_media-19f96bd76bc35d5f)
 
 running 42 tests
-test error::tests::only_eagain_and_eof_are_retryable ... ok
-test bookmark::tests::resolved_paths_keep_the_public_tmp_and_var_spelling ... ok
-test audio::stereo_tests::convert_channels_spreads_mono_and_keeps_stereo ... ok
-test frame::tests::padded_stride_is_packed_row_by_row ... ok
 test audio::reader_tests::buckets_drop_samples_before_from ... ok
+test bookmark::tests::resolved_paths_keep_the_public_tmp_and_var_spelling ... ok
+test error::tests::only_eagain_and_eof_are_retryable ... ok
+test frame::tests::padded_stride_is_packed_row_by_row ... ok
 test frame::tests::rotation_180_mirrors ... ok
 test frame::tests::rotation_90_swaps_dimensions_and_maps_pixels ... ok
 test frame::tests::scaled_of_uniform_is_uniform ... ok
 test frame::tests::zero_rotation_of_a_tight_buffer_is_a_copy ... ok
 test hw::tests::device_creation_is_reported_honestly ... ok
+test audio::stereo_tests::convert_channels_spreads_mono_and_keeps_stereo ... ok
 test hw::tests::format_callback_prefers_videotoolbox ... ok
 test mix::tests::off_speed_clips_are_silent_and_reported ... ok
 test frame::tests::scaled_keeps_ratio_and_never_upscales ... ok
-test mix::tests::overlap_sums_like_a_crossfade_with_exact_edges ... ok
 test mix::tests::windows_clamp_to_the_clip_span ... ok
+test mix::tests::overlap_sums_like_a_crossfade_with_exact_edges ... ok
 test mix::tests::impulse_lands_at_the_sample_exact_position ... ok
 test mix::tests::overlapping_clips_sum_with_gains_and_mute ... ok
 test bookmark::tests::garbage_bookmarks_resolve_to_nothing ... ok
@@ -1298,24 +1330,24 @@ test probe::tests::color_and_range_names_cover_the_common_cases ... ok
 test probe::tests::probe_of_a_missing_file_is_not_found ... ok
 test probe::tests::rational_as_f64_and_zero_den ... ok
 test ring::tests::clear_drops_pending_samples ... ok
-test ring::tests::spsc_threads_transfer_in_order ... ok
+test bookmark::tests::a_bookmark_under_the_system_temp_dir_keeps_its_spelling ... ok
 test ring::tests::write_and_read_wrap_correctly ... ok
 test timeline::tests::timeline_duration_is_the_last_clip_end ... ok
-test bookmark::tests::a_bookmark_under_the_system_temp_dir_keeps_its_spelling ... ok
-test video::tests::a_mid_stream_colour_change_rebuilds_the_scaler ... ok
+test bookmark::tests::a_bookmark_follows_a_renamed_file ... ok
+test ring::tests::spsc_threads_transfer_in_order ... ok
 test video::tests::filmstrip_targets_are_even_and_inclusive ... ok
 test video::tests::filmstrip_targets_of_a_reversed_window ... ok
-test bookmark::tests::a_bookmark_follows_a_renamed_file ... ok
 test audio::reader_tests::clip_audio_reader_trims_the_aac_pre_roll_after_a_seek ... ok
+test video::tests::a_mid_stream_colour_change_rebuilds_the_scaler ... ok
 test video::tests::a_mid_stream_size_change_rebuilds_the_scaler ... ok
 test audio::stereo_tests::decode_audio_stereo_centres_mono_and_resamples_to_48k ... ok
 test player::tests::callback_is_silent_while_paused ... ok
 test player::tests::callback_counts_underruns_on_an_empty_ring ... ok
 test player::tests::a_failed_open_spawns_no_worker_threads ... ok
-test clock::tests::transport_clock_audio_mode_freezes_and_jumps ... ok
 test player::tests::dropping_the_last_handle_joins_the_workers ... ok
+test clock::tests::transport_clock_audio_mode_freezes_and_jumps ... ok
 
-test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
 
      Running tests/audio.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-media/9a73451502dc1c4b/out/audio-9a73451502dc1c4b)
 
@@ -1327,22 +1359,22 @@ gen   clip-b.mp4
 gen   clip-c.mov
 gen   music.m4a
 gen   voice.wav
-done: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/editroom-media-tests/.gen-42843-1-1797854387107236000
+done: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/editroom-media-tests/.gen-25293-1-1797913042839362000
 test decode_audio_of_a_video_file_seeks_its_audio_stream ... ok
 test decode_audio_keeps_the_source_channels ... ok
 test decode_audio_resamples_to_the_requested_rate ... ok
 test public_streaming_audio_api_reads_a_clip_in_order ... ok
 test waveform_rejects_zero_buckets_per_second ... ok
+test decode_audio_full_length_matches_duration ... ok
+test decode_audio_from_lands_on_the_requested_time ... ok
 test waveform_of_a_video_file_uses_its_audio_track ... ok
 test filmstrip_is_one_decode_pass ... ok
-test decode_audio_from_lands_on_the_requested_time ... ok
-test decode_audio_full_length_matches_duration ... ok
 test waveform_buckets_cover_the_window ... ok
 test decode_audio_window_start_is_energy_verified ... ok
-test filmstrip_takes_evenly_spaced_frames ... ok
 test filmstrip_of_a_tiny_window_returns_fewer_frames ... ok
+test filmstrip_takes_evenly_spaced_frames ... ok
 
-test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.17s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.75s
 
      Running tests/decode.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-media/2c0f8c55fbd383bf/out/decode-2c0f8c55fbd383bf)
 
@@ -1351,7 +1383,7 @@ test open_gop_hevc_fixture_builds_here ... ignored, needs ffmpeg with libx265 pr
 test rotated_metadata_swaps_dimensions ... ok
 test ten_bit_source_decodes_to_bgra ... ok
 gen   clip-a.mp4
-[mpeg4 @ 0x7b24d34380] Failed setup for format videotoolbox_vld: hwaccel initialisation returned error.
+[mpeg4 @ 0x7c91c30380] Failed setup for format videotoolbox_vld: hwaccel initialisation returned error.
 test videotoolbox_falls_back_for_unsupported_input ... ok
 test open_gop_hevc_seek_before_a_cra_returns_the_covering_frame ... ok
 test open_gop_hevc_seek_before_a_cra_returns_the_covering_frame_on_videotoolbox ... ok
@@ -1359,16 +1391,16 @@ gen   clip-b.mp4
 gen   clip-c.mov
 gen   music.m4a
 gen   voice.wav
-done: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/editroom-media-tests/.gen-42875-1-1797854390300383000
+done: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/editroom-media-tests/.gen-25312-1-1797913045621078000
 test next_frame_after_seek_stays_on_grid ... ok
 test thumbnail_is_sized_and_not_blank ... ok
-test next_frame_counts_every_frame_of_the_hevc_clip ... ok
 test frame_at_hits_the_expected_frames ... ok
 test videotoolbox_engages_for_h264_and_matches_software ... ok
+test next_frame_counts_every_frame_of_the_hevc_clip ... ok
 test next_frame_counts_every_frame_of_clip_a ... ok
 test seek_reproduces_the_sequential_decode ... ok
 
-test result: ok. 12 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 4.70s
+test result: ok. 12 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 4.48s
 
      Running tests/perf.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-media/1adf5455b2a9f62e/out/perf-1adf5455b2a9f62e)
 
@@ -1388,7 +1420,7 @@ gen   clip-b.mp4
 gen   clip-c.mov
 gen   music.m4a
 gen   voice.wav
-done: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/editroom-media-tests/.gen-42972-1-1797854395060584000
+done: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/editroom-media-tests/.gen-25334-1-1797913050174261000
 test paused_seek_lands_in_the_second_segment ... ok
 test dropping_the_player_releases_everything ... ok
 test off_speed_clips_are_counted_and_skipped ... ok
@@ -1397,15 +1429,15 @@ test playing_across_a_boundary_does_not_gap ... ok
 test playing_two_seconds_tracks_the_wall_clock ... ok
 test reaching_the_end_stops_at_the_end ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.14s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.27s
 
      Running tests/pool_allocations.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-media/8aa2537fb60653b1/out/pool_allocations-8aa2537fb60653b1)
 
 running 2 tests
-test steady_playback_allocates_no_frame_buffers ... ok
 test seeking_past_a_long_gop_recycles_the_skipped_frames ... ok
+test steady_playback_allocates_no_frame_buffers ... ok
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.76s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.64s
 
      Running tests/probe.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-media/617ef2b4e03a99a1/out/probe-617ef2b4e03a99a1)
 
@@ -1416,35 +1448,35 @@ gen   clip-b.mp4
 gen   clip-c.mov
 gen   music.m4a
 gen   voice.wav
-done: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/editroom-media-tests/.gen-42994-1-1797854405077871000
+done: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/editroom-media-tests/.gen-25404-1-1797913060244261000
 test probe_reports_clip_a_facts ... ok
 test probe_reports_clip_b_and_clip_c ... ok
 test probe_reports_audio_only_files ... ok
 test audio_only_refuses_video_operations ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.87s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.83s
 
      Running tests/streaming_reader.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-media/44a29bc735920c33/out/streaming_reader-44a29bc735920c33)
 
 running 1 test
-[mp3float @ 0x764906c000] Could not update timestamps for skipped samples.
-[mp3float @ 0x764906c380] Could not update timestamps for skipped samples.
-[mp3float @ 0x764906c380] Could not update timestamps for skipped samples.
-[mp3float @ 0x764906c380] Could not update timestamps for skipped samples.
-[mp3float @ 0x764906c380] Could not update timestamps for skipped samples.
-[mp3float @ 0x764906c000] Could not update timestamps for skipped samples.
-[mp3float @ 0x764906c380] Could not update timestamps for skipped samples.
-[mp3float @ 0x764906c380] Could not update timestamps for skipped samples.
-[mp3float @ 0x764906c380] Could not update timestamps for skipped samples.
-[mp3float @ 0x764906c380] Could not update timestamps for skipped samples.
-[mp3float @ 0x764906c380] Could not update timestamps for discarded samples.
-[mp3float @ 0x764906c000] Could not update timestamps for discarded samples.
-[mp3float @ 0x764906c380] Could not update timestamps for discarded samples.
-[mp3float @ 0x764906c000] Could not update timestamps for discarded samples.
-[mp3float @ 0x764906c380] Could not update timestamps for discarded samples.
+[mp3float @ 0x7828c44000] Could not update timestamps for skipped samples.
+[mp3float @ 0x7828c44380] Could not update timestamps for skipped samples.
+[mp3float @ 0x7828c44380] Could not update timestamps for skipped samples.
+[mp3float @ 0x7828c44380] Could not update timestamps for skipped samples.
+[mp3float @ 0x7828c44380] Could not update timestamps for skipped samples.
+[mp3float @ 0x7828c44000] Could not update timestamps for skipped samples.
+[mp3float @ 0x7828c44380] Could not update timestamps for skipped samples.
+[mp3float @ 0x7828c44380] Could not update timestamps for skipped samples.
+[mp3float @ 0x7828c44380] Could not update timestamps for skipped samples.
+[mp3float @ 0x7828c44380] Could not update timestamps for skipped samples.
+[mp3float @ 0x7828c44380] Could not update timestamps for discarded samples.
+[mp3float @ 0x7828c44000] Could not update timestamps for discarded samples.
+[mp3float @ 0x7828c44380] Could not update timestamps for discarded samples.
+[mp3float @ 0x7828c44000] Could not update timestamps for discarded samples.
+[mp3float @ 0x7828c44380] Could not update timestamps for discarded samples.
 test clip_audio_reader_matches_the_whole_clip_decode_for_pcm_and_compressed ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.28s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.30s
 
      Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-platform/068ee1378c8b9070/out/editroom_platform-068ee1378c8b9070)
 
@@ -1458,79 +1490,78 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-project/7a27d79bbab9b958/out/editroom_project-7a27d79bbab9b958)
 
 running 86 tests
-test captions::tests::block_id_truncates_the_source_time_like_swift ... ok
 test effects::tests::transform_at_applies_zoom_and_axis_moves ... ok
+test captions::tests::block_id_truncates_the_source_time_like_swift ... ok
 test effects::tests::zoom_move_milestones_and_fit_shift_scale ... ok
-test effects::tests::equalizer_presets_clamp_and_activity ... ok
-test export::tests::crops_and_windows_follow_shape_and_reframe ... ok
-test export::tests::ceiling_follows_format_and_bitrate_quality ... ok
-test effects::tests::blend_modes_round_trip_through_keys ... ok
 test captions::tests::caption_fixes_inside_layout_split_join_and_retype ... ok
+test effects::tests::equalizer_presets_clamp_and_activity ... ok
 test captions::tests::overlapping_captions_give_way_but_keep_fifty_milliseconds ... ok
-test captions::tests::layout_breaks_runs_on_pauses_and_sentences ... ok
-test effects::tests::fade_curve_maps_progress_and_names_match ... ok
-test effects::tests::hue_saturation_levels_grain_and_mask_defaults ... ok
+test effects::tests::blend_modes_round_trip_through_keys ... ok
+test export::tests::ceiling_follows_format_and_bitrate_quality ... ok
+test export::tests::crops_and_windows_follow_shape_and_reframe ... ok
 test export::tests::defaults_match_the_original_export_sheet ... ok
 test export::tests::render_size_shapes_and_custom_sizes ... ok
+test effects::tests::fade_curve_maps_progress_and_names_match ... ok
+test effects::tests::hue_saturation_levels_grain_and_mask_defaults ... ok
+test captions::tests::layout_breaks_runs_on_pauses_and_sentences ... ok
+test fcpxml::tests::empty_timeline_is_one_frame_of_gap_with_escaped_names ... ok
+test fcpxml::tests::frame_rates_and_hdr_follow_the_original_table ... ok
 test effects::tests::unknown_fields_survive_in_transform_and_effects ... ok
 test captions::tests::caption_style_defaults_and_helpers ... ok
-test fcpxml::tests::empty_timeline_is_one_frame_of_gap_with_escaped_names ... ok
-test fcpxml::tests::gaps_cover_leading_trailing_and_missing_media ... ok
-test fcpxml::tests::linked_video_and_audio_export_as_one_asset_clip_with_gain ... ok
-test fcpxml::tests::muted_and_soloed_audio_tracks_emit_volume_and_enabled_attributes ... ok
-test fcpxml::tests::transform_speed_and_freeze_emit_adjust_transform_and_time_map ... ok
-test fcpxml::tests::unlinked_video_uses_video_tag_and_extracted_audio_uses_audio_tag ... ok
 test folders::tests::contains_matches_the_folder_and_its_descendants ... ok
-test fcpxml::tests::transitions_titles_solids_and_markers_match_the_original ... ok
 test folders::tests::link_folder_unhides_nests_and_prunes ... ok
-test fcpxml::tests::frame_rates_and_hdr_follow_the_original_table ... ok
-test folders::tests::names_are_last_components ... ok
+test fcpxml::tests::muted_and_soloed_audio_tracks_emit_volume_and_enabled_attributes ... ok
+test fcpxml::tests::unlinked_video_uses_video_tag_and_extracted_audio_uses_audio_tag ... ok
+test fcpxml::tests::transform_speed_and_freeze_emit_adjust_transform_and_time_map ... ok
 test fcpxml::tests::formatting_helpers_match_the_swift_originals ... ok
+test fcpxml::tests::linked_video_and_audio_export_as_one_asset_clip_with_gain ... ok
+test fcpxml::tests::gaps_cover_leading_trailing_and_missing_media ... ok
+test fcpxml::tests::transitions_titles_solids_and_markers_match_the_original ... ok
+test folders::tests::names_are_last_components ... ok
 test folders::tests::standardized_and_relative_paths_match_saves_rule ... ok
-test folders::tests::unhide_path_drops_holding_entries_only ... ok
 test folders::tests::tree_mirrors_linked_folders_and_their_subfolders ... ok
+test folders::tests::unhide_path_drops_holding_entries_only ... ok
 test grade::tests::neutral_and_graded_flags ... ok
 test grade::tests::wheel_offset_follows_the_colour_wheel ... ok
 test history::tests::pushing_drops_the_redo_tail ... ok
 test history::tests::the_stack_caps_at_the_limit ... ok
 test history::tests::undo_redo_round_trip_with_labels ... ok
+test model::tests::clip_defaults_apply_when_keys_are_missing ... ok
 test model::tests::fade_curve_and_transform_trim_follow_the_original ... ok
 test model::tests::retime_keeps_the_source_span ... ok
 test model::tests::reversed_clips_map_file_time_from_the_end ... ok
+test grade::tests::unknown_fields_survive_and_cube_look_helpers_work ... ok
+test model::tests::freeze_and_ramp_flags_are_typed ... ok
+test grade::tests::defaults_and_key_names_match_the_original ... ok
 test model::tests::trim_head_moves_start_duration_and_source ... ok
 test model::tests::trim_tail_clamps_fades ... ok
-test fcpxml::tests::export_fcpxml_writes_the_document_and_replaces_atomically ... ok
-test grade::tests::defaults_and_key_names_match_the_original ... ok
-test project::tests::envelope_carries_version_and_project ... ok
 test model::tests::uuid_json_is_uppercase_and_reads_any_case ... ok
-test grade::tests::unknown_fields_survive_and_cube_look_helpers_work ... ok
-test project::tests::document_number_ranges_are_validated ... ok
-test model::tests::freeze_and_ramp_flags_are_typed ... ok
-test model::tests::clip_defaults_apply_when_keys_are_missing ... ok
-test folders::tests::media_files_reporting_returns_unreadable_subfolders ... ok
-test project::tests::path_components_resolve_dotdot_lexically ... ok
 test project::tests::relative_path_climbs_out_of_the_project_dir ... ok
-test project::tests::load_rejects_directories_and_oversized_files ... ok
+test project::tests::envelope_carries_version_and_project ... ok
+test project::tests::path_components_resolve_dotdot_lexically ... ok
+test project::tests::document_number_ranges_are_validated ... ok
 test project::tests::sort_keys_orders_nested_objects ... ok
 test project::tests::standardized_rebuilds_paths ... ok
 test query::tests::clip_at_takes_the_clip_covering_the_time ... ok
 test query::tests::duration_is_the_latest_clip_end ... ok
-test folders::tests::packages_are_detected_by_extension_or_bundle_layout ... ok
 test query::tests::end_of_track_and_clips_on_are_sorted ... ok
 test query::tests::is_audible_follows_mute_and_solo ... ok
 test query::tests::snap_frame_rounds_to_the_frame_grid ... ok
 test query::tests::track_index_reports_each_array_position ... ok
 test ramp::tests::shifted_mirrored_and_drawn ... ok
+test project::tests::load_rejects_directories_and_oversized_files ... ok
 test ramp::tests::source_clock_linear_and_ramped ... ok
-test ramp::tests::speed_at_blends_logarithmically_between_marks ... ok
 test ramp::tests::span_and_source_after_invert_each_other ... ok
+test ramp::tests::speed_at_blends_logarithmically_between_marks ... ok
+test fcpxml::tests::export_fcpxml_writes_the_document_and_replaces_atomically ... ok
+test render::tests::inaudible_or_silent_voice_track_does_not_duck ... ok
 test render::tests::audio_plan_carries_gain_fades_eq_duck_and_loudness ... ok
-test render::tests::cropped_output_scales_text_by_the_sequence_canvas_not_the_output ... ok
+test render::tests::overlay_stack_order_opacity_and_transform ... ok
+test folders::tests::media_files_reporting_returns_unreadable_subfolders ... ok
 test render::tests::freeze_frame_holds_its_source_time ... ok
 test render::tests::grade_and_lut_reference_travel_to_the_frame ... ok
-test render::tests::inaudible_or_silent_voice_track_does_not_duck ... ok
-test render::tests::overlay_stack_order_opacity_and_transform ... ok
 test render::tests::reversed_audio_and_crossfade_playback_window ... ok
+test render::tests::cropped_output_scales_text_by_the_sequence_canvas_not_the_output ... ok
 test render::tests::reversed_layer_maps_file_time_from_the_end ... ok
 test render::tests::sequence_settings_and_crop_geometry ... ok
 test render::tests::speed_ramp_mapping_reaches_the_render_layer ... ok
@@ -1543,6 +1574,7 @@ test text::tests::unknown_fields_in_style_nested_types_and_shadow_survive ... ok
 test transition::tests::edge_progress_and_crossfade_gain ... ok
 test transition::tests::reverse_source_round_trips_uuid ... ok
 test transition::tests::transition_json_defaults_and_kinds ... ok
+test folders::tests::packages_are_detected_by_extension_or_bundle_layout ... ok
 test folders::tests::media_files_walk_subfolders_and_skip_hidden_and_packages ... ok
 
 test result: ok. 86 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
@@ -1550,17 +1582,17 @@ test result: ok. 86 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
      Running tests/editing.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-project/11a5e18c5caaee87/out/editing-11a5e18c5caaee87)
 
 running 20 tests
-test errors_display_specifically ... ok
-test append_asset_rejects_wrong_or_missing_or_locked_tracks ... ok
-test in_out_points_and_track_switches_set ... ok
-test delete_keeps_clips_on_locked_tracks ... ok
 test markers_snap_and_refuse_duplicates ... ok
-test split_at_playhead_takes_the_selection_or_everything_under ... ok
-test append_asset_puts_video_and_its_sound_on_both_tracks ... ok
-test split_makes_two_pieces_with_reset_fades_and_source ... ok
-test append_asset_validates_tracks_and_assets ... ok
+test errors_display_specifically ... ok
+test in_out_points_and_track_switches_set ... ok
 test append_asset_routes_audio_and_stills_by_kind ... ok
+test append_asset_validates_tracks_and_assets ... ok
+test append_asset_puts_video_and_its_sound_on_both_tracks ... ok
 test delete_lifts_and_ripple_delete_closes_the_gap ... ok
+test append_asset_rejects_wrong_or_missing_or_locked_tracks ... ok
+test delete_keeps_clips_on_locked_tracks ... ok
+test split_at_playhead_takes_the_selection_or_everything_under ... ok
+test split_makes_two_pieces_with_reset_fades_and_source ... ok
 test split_moves_linked_partners_to_one_new_link ... ok
 test split_near_an_edge_or_off_the_clip_is_a_no_op ... ok
 test trim_enforces_minimum_length_and_source_bounds ... ok
@@ -1576,15 +1608,15 @@ test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
      Running tests/parity.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-project/211febfc6a1da227/out/parity-211febfc6a1da227)
 
 running 17 tests
-test replace_edit_trims_splits_and_relinks_overwritten_clips ... ok
 test level_gains_match_original_math ... ok
+test replace_edit_trims_splits_and_relinks_overwritten_clips ... ok
+test duplicate_copies_links_and_lands_right_after ... ok
+test grade_and_properties_copy_paste ... ok
+test add_text_uses_the_first_free_video_spot_or_a_new_track ... ok
 test captions_track_targets_fixes_and_removal ... ok
 test export_settings_serialize_and_render_plan_compiles ... ok
-test add_text_uses_the_first_free_video_spot_or_a_new_track ... ok
-test close_all_gaps_and_delete_gap_pull_clips_left ... ok
-test grade_and_properties_copy_paste ... ok
 test freeze_frame_splits_shifts_and_holds_the_frame ... ok
-test duplicate_copies_links_and_lands_right_after ... ok
+test close_all_gaps_and_delete_gap_pull_clips_left ... ok
 test move_clips_moves_linked_group_clamps_snaps_and_validates_tracks ... ok
 test reverse_mirrors_source_start_and_ramp_and_reversing_again_restores ... ok
 test ripple_remove_cuts_at_both_ends_and_closes_the_gap_on_its_tracks ... ok
@@ -1594,7 +1626,7 @@ test sticky_head_trim_keeps_the_clip_start_and_reveals_earlier_footage ... ok
 test sticky_trim_carries_touching_neighbours_and_stops_at_blockers ... ok
 test transitions_set_remove_and_make_room ... ok
 
-test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
      Running tests/paths.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-project/e045b52a7e1eeb84/out/paths-e045b52a7e1eeb84)
 
@@ -1615,13 +1647,13 @@ test loading_rejects_invalid_dimensions_rate_and_non_finite_numbers ... ok
 test caption_fixes_read_both_swift_pair_arrays_and_objects ... ok
 test defaults_fill_in_for_lenient_reads ... ok
 test unmodelled_fields_survive_the_round_trip_verbatim ... ok
-test to_json_refuses_non_finite_numbers_instead_of_writing_null ... ok
-test clip_and_asset_helpers_behave ... ok
 test the_sample_matches_the_expected_shape ... ok
-test saving_a_non_finite_project_fails_without_writing_a_file ... ok
+test clip_and_asset_helpers_behave ... ok
+test to_json_refuses_non_finite_numbers_instead_of_writing_null ... ok
 test loading_saving_and_loading_again_is_lossless ... ok
-test uuids_serialize_uppercase_but_read_either_case ... ok
 test saved_keys_match_the_originals_names ... ok
+test uuids_serialize_uppercase_but_read_either_case ... ok
+test saving_a_non_finite_project_fails_without_writing_a_file ... ok
 test saving_through_a_file_stamps_and_matches ... ok
 
 test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -1634,12 +1666,12 @@ test blend::tests::separable_modes_match_photoshop_formulas ... ok
 test blend::tests::keys_round_trip ... ok
 test alpha::tests::pix_fmt_alpha_detection_matches_known_formats ... ok
 test alpha::tests::output_video_pix_fmt_is_parsed_from_explicit_info_stderr ... ok
-test captions::tests::caption_overlay_respects_the_track_presence_visibility_and_blocks ... ok
 test captions::tests::active_word_and_reveal_follow_time ... ok
+test captions::tests::caption_overlay_respects_the_track_presence_visibility_and_blocks ... ok
 test alpha::tests::opaque_prores_4444_wrong_input_errors_cleanly ... ok
-test captions::tests::highlight_colours_the_active_word_and_composite_changes_pixels ... ok
-test captions::tests::caption_sizes_follow_the_output_frames_shorter_side ... ok
 test alpha::tests::prores_4444_overlay_composites_through_media_provider_and_compositor ... ok
+test captions::tests::caption_sizes_follow_the_output_frames_shorter_side ... ok
+test color::tests::baked_grade_approximates_direct_and_skips_neutral ... ok
 test color::tests::built_in_looks_exist_under_original_and_camel_case_names ... ok
 test color::tests::contrast_pushes_highlights_up_and_shadows_down ... ok
 test color::tests::cube_look_is_used_for_paths_and_mixed_by_intensity ... ok
@@ -1653,27 +1685,27 @@ test color::tests::shadows_midtones_highlights_wheels_weight_by_luma ... ok
 test color::tests::temperature_and_tint_move_the_expected_channels ... ok
 test color::tests::wheel_offsets_follow_rgb_angles ... ok
 test compositor::tests::blend_mode_and_opacity_combine_a_layer_over_another ... ok
-test color::tests::baked_grade_approximates_direct_and_skips_neutral ... ok
-test captions::tests::reveal_keeps_the_layout_centered_and_only_hides_unsaid_words ... ok
+test alpha::tests::prores_4444_alpha_decodes_and_composites_with_real_transparency ... ok
+test captions::tests::highlight_colours_the_active_word_and_composite_changes_pixels ... ok
 test compositor::tests::dissolve_wipe_and_dip_render_their_timeline_interval ... ok
 test compositor::tests::effect_layers_keep_their_placed_position_after_the_region_refactor ... ok
 test compositor::tests::fades_follow_curves_at_clip_edges ... ok
 test compositor::tests::grading_changes_the_composited_pixels_but_leaves_alpha ... ok
-test compositor::tests::hdr_and_apple_log_source_colours_convert_before_grade ... ok
+test captions::tests::reveal_keeps_the_layout_centered_and_only_hides_unsaid_words ... ok
 test compositor::tests::invalid_specs_and_missing_luts_are_rejected ... ok
-test alpha::tests::prores_4444_alpha_decodes_and_composites_with_real_transparency ... ok
+test compositor::tests::hdr_and_apple_log_source_colours_convert_before_grade ... ok
 test compositor::tests::layer_outside_its_time_is_not_drawn_and_layer_source_enum_is_public ... ok
 test compositor::tests::media_layer_fit_letterbox_and_fill_choose_the_right_pixels ... ok
 test compositor::tests::overlapping_fades_use_min_not_product_and_clamp_like_clamp_fades ... ok
 test compositor::tests::picture_in_picture_transform_scales_positions_and_rotates ... ok
 test compositor::tests::reframe_canvas_and_output_size_are_validated ... ok
-test compositor::tests::cube_look_path_is_loaded_and_applied_to_a_layer ... ok
 test compositor::tests::reframe_composes_on_the_cover_canvas_and_crops_the_output_window ... ok
 test compositor::tests::reversed_layer_without_source_length_records_a_note_and_falls_back_forward ... ok
-test compositor::tests::solid_layer_renders_background_and_transform_opacity ... ok
 test compositor::tests::solid_honours_transform_scale_offset_rotation_and_opacity ... ok
+test compositor::tests::solid_layer_renders_background_and_transform_opacity ... ok
 test compositor::tests::solid_layers_are_not_graded_while_media_layers_are ... ok
 test compositor::tests::source_clock_freeze_speed_and_ramp_are_asked_of_the_provider ... ok
+test compositor::tests::cube_look_path_is_loaded_and_applied_to_a_layer ... ok
 test compositor::tests::transparent_overlay_alpha_composites_over_lower_layer ... ok
 test compositor::tests::validation_rejects_bad_sizes_times_and_transitions ... ok
 test effects::tests::baked_adjust_cube_matches_the_direct_math_on_its_grid ... ok
@@ -1694,8 +1726,8 @@ test effects::tests::mask_feather_fades_inward_and_the_picture_bounds_are_edges_
 test effects::tests::mask_pass_multiplies_alpha_and_skips_full_coverage ... ok
 test effects::tests::supported_effects_names_the_mcp_effect_keys ... ok
 test export::tests::empty_timeline_is_refused_instead_of_exporting_one_frame ... ok
-test captions::tests::sizes_scale_with_the_shorter_side ... ok
 test compositor::tests::text_layer_draws_over_the_canvas ... ok
+test captions::tests::sizes_scale_with_the_shorter_side ... ok
 test compositor::tests::keeps_log_cube_look_skips_source_conversion_and_keeps_grade_exposure ... ok
 test captions::tests::captions_wrap_words_at_86_percent_and_narrow_to_keep_lines_even ... ok
 test export::tests::export_errors_cleanly_when_ffmpeg_is_missing ... ok
@@ -1707,9 +1739,9 @@ test export::tests::only_allowed_encoders_are_accepted_per_container ... ok
 test export::tests::output_may_not_equal_input_media_or_protected_paths ... ok
 test export::tests::progress_panic_still_kills_and_reaps_and_cleans_temp_files ... ok
 test export::tests::quality_tier_maps_to_each_encoders_rate_control ... ok
-test export::tests::encoder_selection_prefers_videotoolbox_and_honours_explicit_choice ... ok
-test alpha::tests::hevc_alpha_with_alpha_plane_decodes_and_composites_with_real_transparency ... ok
 test alpha::tests::hevc_alpha_without_an_alpha_plane_records_the_opaque_fallback ... ok
+test alpha::tests::hevc_alpha_with_alpha_plane_decodes_and_composites_with_real_transparency ... ok
+test export::tests::encoder_selection_prefers_videotoolbox_and_honours_explicit_choice ... ok
 test frame::tests::bgra_memory_order_round_trips ... ok
 test frame::tests::bilinear_does_not_bleed_transparent_neighbours ... ok
 test frame::tests::bilinear_interpolates_between_pixel_centres ... ok
@@ -1728,11 +1760,11 @@ test lut::tests::load_rejects_missing_file ... ok
 test media::tests::empty_media_path_is_recorded_and_skipped ... ok
 test export::tests::existing_output_is_refused_unless_overwrite_is_set ... ok
 test media::tests::hevc_output_format_cache_skips_errors_and_keys_the_ffmpeg_path ... ok
-test export::tests::exported_frame_matches_direct_composition_within_threshold ... ok
-test media::tests::notes_are_deduplicated_and_capped ... ok
 test export::tests::export_writes_a_playable_mp4_atomically_with_progress_and_cancellation ... ok
-test media::tests::reversed_layer_uses_the_prefetch_buffer_and_records_overflow_fallback ... ok
+test media::tests::notes_are_deduplicated_and_capped ... ok
+test export::tests::exported_frame_matches_direct_composition_within_threshold ... ok
 test export::tests::webm_refuses_hevc_and_mismatched_explicit_encoders_are_refused ... ok
+test media::tests::reversed_layer_uses_the_prefetch_buffer_and_records_overflow_fallback ... ok
 test media::tests::reversed_outside_the_window_uses_the_fallback_decoder_for_the_exact_frame ... ok
 test project::tests::adapter_maps_size_fps_layers_and_solid_colour ... ok
 test project::tests::adapter_parses_grade_transform_blend_ramp_and_freeze_from_other ... ok
@@ -1754,16 +1786,16 @@ test reframe::tests::placement_matches_fit_math ... ok
 test reframe::tests::reframe_centered_covers_and_crops_around_the_center ... ok
 test reframe::tests::reframe_centered_window_matches_cover_canvas_geometry ... ok
 test reframe::tests::vertical_square_and_arbitrary_output_keep_frame_geometry ... ok
-test media::tests::opaque_hevc_uses_the_regular_decoder_and_the_reverse_prefetch_buffer ... ok
+test reverse::tests::build_refuses_a_spill_dir_on_the_internal_disk ... ok
 test reverse::tests::candidate_selection_creates_tmp_dirs_and_falls_through_unwritable_ones ... ok
-test alpha::tests::hevc_alpha_overlay_composites_and_exports_with_the_alpha_kept ... ok
+test media::tests::opaque_hevc_uses_the_regular_decoder_and_the_reverse_prefetch_buffer ... ok
 test reverse::tests::preview_config_is_memory_only_and_disabled_config_still_means_off ... ok
 test reverse::tests::proc_mount_parser_finds_external_media_mounts_and_skips_internal_partitions ... ok
+test alpha::tests::hevc_alpha_overlay_composites_and_exports_with_the_alpha_kept ... ok
 test media::tests::reversed_provider_builds_the_buffer_once_and_disabled_config_never_builds ... ok
-test export::tests::export_draws_captions_and_no_caption_export_stays_plain ... ok
 test reverse::tests::spill_guard_removes_a_half_written_file_when_dropped_early ... ok
 test reverse::tests::windows_candidates_use_only_the_drive_tmp_dir_and_skip_the_system_drive ... ok
-test reverse::tests::build_refuses_a_spill_dir_on_the_internal_disk ... ok
+test reverse::tests::over_budget_without_spill_dir_reports_and_with_spill_dir_uses_only_that_dir ... ok
 test source::tests::clock_with_ramp_walks_footage_by_source_time ... ok
 test source::tests::constant_speed_maps_timeline_to_source ... ok
 test source::tests::freeze_holds_source_start_for_any_timeline_time ... ok
@@ -1776,31 +1808,31 @@ test source_color::tests::apple_log2_uses_the_wide_gamut_matrix_and_log_camera .
 test source_color::tests::apple_log_conversion_matches_the_original_generator_patches ... ok
 test source_color::tests::apple_log_decode_inverts_the_published_curve ... ok
 test export::tests::range_export_composes_the_requested_span_not_the_timeline_start ... ok
-test reverse::tests::over_budget_without_spill_dir_reports_and_with_spill_dir_uses_only_that_dir ... ok
-test export::tests::reframed_export_composes_on_the_cover_canvas_and_crops_like_the_preview ... ok
+test export::tests::export_draws_captions_and_no_caption_export_stays_plain ... ok
+test reverse::tests::reverse_buffer_decodes_frames_in_forward_order_for_backward_lookup ... ok
 test source_color::tests::hlg_and_pq_tone_map_highlights_and_preserve_black ... ok
 test source_color::tests::metadata_detection_maps_transfer_functions_and_log_tags ... ok
-test source_color::tests::bake_is_cached_per_source_color_and_camera ... ok
 test source_color::tests::baked_cube_matches_direct_conversion_including_log ... ok
-test reverse::tests::reverse_buffer_decodes_frames_in_forward_order_for_backward_lookup ... ok
+test export::tests::reframed_export_composes_on_the_cover_canvas_and_crops_like_the_preview ... ok
+test source_color::tests::bake_is_cached_per_source_color_and_camera ... ok
 test reverse::tests::zero_length_window_decodes_one_frame_not_the_whole_file ... ok
 test reverse::tests::reverse_buffer_sorts_frames_by_pts_for_streams_with_b_frames ... ok
 test text::tests::ascii_text_renders_non_empty_pixels_with_its_colour ... ok
 test text::tests::chinese_and_non_ascii_render_with_fallback_glyphs ... ok
 test text::tests::empty_text_is_transparent_and_never_panics ... ok
-test source_color::tests::probe_source_colors_fills_only_unspecified_layers ... ok
 test text::tests::arabic_text_is_joined_into_contextual_forms_and_renders ... ok
+test source_color::tests::probe_source_colors_fills_only_unspecified_layers ... ok
+test text::tests::huge_text_is_rejected_instead_of_allocating_unbounded ... ok
 test source_color::tests::baked_cube_cache_is_bounded_like_the_original ... ok
 test media::tests::hevc_with_an_alpha_plane_stays_on_the_alpha_pipe_path ... ok
-test text::tests::huge_text_is_rejected_instead_of_allocating_unbounded ... ok
-test media::tests::hevc_alpha_with_an_opaque_first_frame_stays_on_the_alpha_pipe_path ... ok
 test text::tests::bold_face_is_not_synthetically_emboldened_again ... ok
+test media::tests::hevc_alpha_with_an_opaque_first_frame_stays_on_the_alpha_pipe_path ... ok
 test source_color::tests::probe_reads_generated_hlg_pq_and_log_clips ... ok
 test text::tests::outline_adds_a_border_colour_around_the_fill ... ok
 test text::tests::scripts_are_resolved_per_character_before_splitting_runs ... ok
 test export::tests::hevc_export_writes_an_hvc1_hevc_mp4_consistent_with_h264 ... ok
 test text::tests::latin_shaping_applies_kerning_and_fi_ligature ... ok
-test text::tests::shadow_darkens_pixels_offset_from_the_letters ... ok
+test text::tests::devanagari_shaping_matches_coretext ... ok
 test transition::tests::alpha_aware_compositing_blends_transparent_overlays ... ok
 test transition::tests::dip_to_black_hits_black_at_half_with_curves ... ok
 test transition::tests::dissolve_hits_zero_half_and_full ... ok
@@ -1809,16 +1841,16 @@ test transition::tests::fade_helpers_scale_toward_black ... ok
 test transition::tests::interval_progress_maps_timeline_to_zero_one ... ok
 test transition::tests::wipe_reveals_from_the_selected_edge_with_hard_and_soft_edges ... ok
 test text::tests::hebrew_and_mixed_bidi_reorder_clusters_visually ... ok
+test text::tests::shadow_darkens_pixels_offset_from_the_letters ... ok
 test text::tests::khmer_and_myanmar_shaping_match_coretext ... ok
-test text::tests::devanagari_shaping_matches_coretext ... ok
 test text::tests::outline_width_expands_bbox_by_the_full_width_on_each_side ... ok
-test text::tests::joiners_and_spacing_marks_stay_in_the_base_font_segment ... ok
 test text::tests::shaped_text_width_reflects_ligature_and_tracking ... ok
 test text::tests::position_alignment_and_size_change_the_picture ... ok
+test text::tests::joiners_and_spacing_marks_stay_in_the_base_font_segment ... ok
 test text::tests::gujarati_gurmukhi_kannada_and_tamil_shaping_match_coretext ... ok
 test text::tests::text_cache_crops_rasters_and_evicts_oldest_under_its_byte_budget ... ok
 
-test result: ok. 188 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.68s
+test result: ok. 188 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.05s
 
      Running tests/parity.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-render/75c32676c44a18ce/out/parity-75c32676c44a18ce)
 
@@ -1831,16 +1863,16 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-settings/9456e0058a67c1ec/out/editroom_settings-9456e0058a67c1ec)
 
 running 13 tests
-test keys::tests::names_are_unique_and_their_defaults_have_their_type ... ok
-test error::tests::every_problem_names_what_and_where ... ok
 test path::tests::an_empty_environment_variable_counts_as_unset ... ok
-test path::tests::macos_uses_application_support ... ok
-test path::tests::the_default_path_ends_with_the_documented_file_and_folder ... ok
-test path::tests::windows_uses_appdata_then_dot_config ... ok
+test error::tests::every_problem_names_what_and_where ... ok
+test keys::tests::names_are_unique_and_their_defaults_have_their_type ... ok
 test value::tests::a_whole_number_may_be_spelled_as_a_float_but_never_partly ... ok
-test value::tests::kind_names_are_the_documented_ones ... ok
-test value::tests::each_type_reads_only_its_own_json_type ... ok
+test path::tests::macos_uses_application_support ... ok
 test path::tests::linux_uses_xdg_config_home_then_dot_config ... ok
+test path::tests::windows_uses_appdata_then_dot_config ... ok
+test value::tests::kind_names_are_the_documented_ones ... ok
+test path::tests::the_default_path_ends_with_the_documented_file_and_folder ... ok
+test value::tests::each_type_reads_only_its_own_json_type ... ok
 test value::tests::the_scalar_view_keeps_scalars_and_flattens_the_rest_to_null ... ok
 test value::tests::typed_views_convert_or_decline ... ok
 test value::tests::values_round_trip_through_json_and_render_like_the_file ... ok
@@ -1850,8 +1882,8 @@ test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
      Running tests/keys.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-settings/c24a50e11325a062/out/keys-c24a50e11325a062)
 
 running 3 tests
-test the_initial_key_table_is_the_documented_one ... ok
 test every_constant_is_in_the_table_and_names_its_key ... ok
+test the_initial_key_table_is_the_documented_one ... ok
 test a_type_mismatch_is_reported_with_both_types ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -1862,24 +1894,24 @@ running 19 tests
 test a_missing_file_means_the_defaults_and_creates_nothing ... ok
 test a_written_file_is_read_with_its_values_and_their_origin ... ok
 test a_directory_in_place_of_the_file_is_reported_not_a_panic ... ok
-test an_edit_with_the_same_size_and_time_is_only_seen_after_the_next_change ... ok
 test load_uses_the_default_location_and_current_is_that_file ... ok
+test an_edit_with_the_same_size_and_time_is_only_seen_after_the_next_change ... ok
+test refused_writes_leave_the_file_and_the_values_as_they_were ... ok
 test a_failed_write_leaves_the_file_the_values_and_the_folder_as_they_were ... ok
 test a_key_with_another_type_falls_back_to_its_default_alone ... ok
-test a_changed_file_takes_effect_at_the_next_read ... ok
 test an_unlookable_file_keeps_the_last_values_and_says_so ... ok
-test refused_writes_leave_the_file_and_the_values_as_they_were ... ok
 test a_damaged_file_means_the_defaults_is_reported_and_is_never_overwritten ... ok
+test a_changed_file_takes_effect_at_the_next_read ... ok
 test snapshot_holds_every_key_at_one_instant ... ok
-test an_empty_file_counts_as_missing_and_can_be_written ... ok
+test a_file_that_is_not_an_object_or_too_large_is_damaged ... ok
 test whole_numbers_may_be_spelled_as_floats ... ok
 test reset_removes_the_key_so_its_default_applies ... ok
-test a_file_that_is_not_an_object_or_too_large_is_damaged ... ok
+test an_empty_file_counts_as_missing_and_can_be_written ... ok
 test set_creates_a_missing_file_as_pretty_json ... ok
-test set_creates_the_file_and_its_folder_and_keeps_what_it_did_not_write ... ok
 test an_atomic_write_leaves_no_temporary_file_and_no_partial_file ... ok
+test set_creates_the_file_and_its_folder_and_keeps_what_it_did_not_write ... ok
 
-test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 
      Running tests/threads.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-settings/e718d26d75a17953/out/threads-e718d26d75a17953)
 
@@ -1889,21 +1921,21 @@ test current_is_one_instance_for_the_whole_process ... ok
 test path_override_is_read_from_the_environment_of_the_new_process ... ok
 test many_threads_read_while_one_writes ... ok
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.18s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.36s
 
      Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-spike-a-video/b4e689a0fe758863/out/spike_a_video-b4e689a0fe758863)
 
 running 15 tests
-test decoder::tests::only_eagain_and_eof_are_retryable ... ok
 test report::hw_verdict_tests::only_fallback_and_setup_failure_are_hardware_failures ... ok
-test modes::tests::a_tiny_duration_still_gives_valid_targets ... ok
+test decoder::tests::only_eagain_and_eof_are_retryable ... ok
+test stats::tests::no_samples_give_zeroes ... ok
 test args::tests::new_modes_are_headless_and_need_input ... ok
+test report::hw_verdict_tests::verdict_separates_fallback_from_no_frames ... ok
+test modes::tests::seek_targets_are_spread_and_repeatable ... ok
+test modes::tests::a_tiny_duration_still_gives_valid_targets ... ok
 test stats::tests::percentiles_of_an_even_run ... ok
 test args::tests::parses_hwaccel_and_the_headless_modes ... ok
 test args::tests::rejects_unknown_hwaccel_and_zero_counts ... ok
-test modes::tests::seek_targets_are_spread_and_repeatable ... ok
-test stats::tests::no_samples_give_zeroes ... ok
-test report::hw_verdict_tests::verdict_separates_fallback_from_no_frames ... ok
 test stats::tests::percentiles_of_an_odd_run ... ok
 test stats::tests::samples_summarise_in_the_order_they_came ... ok
 test sysinfo::tests::filetime_ticks_convert_to_a_duration ... ok
@@ -1915,17 +1947,17 @@ test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
      Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-spike-b-audio/0905bebf36da2108/out/spike_b_audio-0905bebf36da2108)
 
 running 24 tests
-test lead::tests::explicit_lead_ms_overrides_the_measurement ... ok
-test audio::tests::heard_time_extrapolates_past_u32_nanoseconds ... ok
 test lead::tests::invalid_intervals_are_ignored ... ok
-test pcm::tests::at_selects_the_channel_and_wraps_at_the_end ... ok
 test pcm::tests::at_is_silent_instead_of_panicking ... ok
-test audio::tests::heard_time_is_anchored_to_the_callback ... ok
+test lead::tests::explicit_lead_ms_overrides_the_measurement ... ok
 test lead::tests::too_few_samples_keep_the_fallback_until_measured ... ok
 test lead::tests::lead_is_half_the_median_frame_interval ... ok
-test pcm::tests::only_eagain_and_eof_are_retryable ... ok
 test lead::tests::jitter_and_late_frames_do_not_move_the_median ... ok
+test audio::tests::heard_time_extrapolates_past_u32_nanoseconds ... ok
+test audio::tests::heard_time_is_anchored_to_the_callback ... ok
+test pcm::tests::at_selects_the_channel_and_wraps_at_the_end ... ok
 test lead::tests::measurement_follows_a_refresh_rate_change ... ok
+test pcm::tests::only_eagain_and_eof_are_retryable ... ok
 test pcm::tests::start_offset_needs_a_common_rate ... ok
 test report::tests::result_row_appends_the_lead_column ... ok
 test report::tests::json_records_the_measured_refresh_and_lead ... ok
@@ -1936,8 +1968,8 @@ test stats::tests::percentiles_of_an_odd_run ... ok
 test stats::tests::samples_summarise_in_the_order_they_came ... ok
 test view::tests::median_lead_source_follows_the_majority_median_frames ... ok
 test view::tests::short_live_window_reports_the_source_of_the_median_lead ... ok
-test pcm::tests::start_offset_is_zero_for_the_same_audio ... ok
 test pcm::tests::start_offset_finds_untrimmed_priming ... ok
+test pcm::tests::start_offset_is_zero_for_the_same_audio ... ok
 test audio::tests::jitter_list_never_grows ... ok
 
 test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
@@ -1945,15 +1977,15 @@ test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
      Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-spike-c-timeline/208a8ebb9c6e0dff/out/spike_c_timeline-208a8ebb9c6e0dff)
 
 running 9 tests
+test report::tests::empty_series_is_zero ... ok
+test report::tests::percentiles_use_nearest_rank ... ok
 test args::tests::defaults_are_the_acceptance_shape ... ok
 test args::tests::parses_live_and_full_view ... ok
-test report::tests::percentiles_use_nearest_rank ... ok
-test report::tests::empty_series_is_zero ... ok
-test model::tests::five_hundred_clips_on_six_tracks_are_sequential ... ok
 test model::tests::the_model_is_deterministic ... ok
-test view::tests::time_labels_are_minutes_and_tenths ... ok
-test args::tests::rejects_bad_combinations ... ok
 test model::tests::visible_clips_skip_the_far_end ... ok
+test model::tests::five_hundred_clips_on_six_tracks_are_sequential ... ok
+test args::tests::rejects_bad_combinations ... ok
+test view::tests::time_labels_are_minutes_and_tenths ... ok
 
 test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -1976,7 +2008,7 @@ test crates/editroom-editor/src/lib.rs - (line 29) - compile ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-all doctests ran in 1.66s; merged doctests compilation took 0.60s
+all doctests ran in 1.26s; merged doctests compilation took 0.92s
    Doc-tests editroom_export
 
 running 1 test
@@ -1984,7 +2016,7 @@ test crates/editroom-export/src/lib.rs - (line 23) - compile ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-all doctests ran in 0.52s; merged doctests compilation took 0.19s
+all doctests ran in 0.53s; merged doctests compilation took 0.19s
    Doc-tests editroom_magic
 
 running 0 tests
@@ -2020,9 +2052,9 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 1 test
 test crates/editroom-render/src/lib.rs - (line 40) ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
 
-all doctests ran in 0.90s; merged doctests compilation took 0.19s
+all doctests ran in 0.56s; merged doctests compilation took 0.20s
    Doc-tests editroom_settings
 
 running 1 test
@@ -2030,4 +2062,4 @@ test crates/editroom-settings/src/lib.rs - (line 33) - compile ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-all doctests ran in 0.44s; merged doctests compilation took 0.13s
+all doctests ran in 0.44s; merged doctests compilation took 0.14s
