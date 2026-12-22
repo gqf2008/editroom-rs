@@ -1,0 +1,7 @@
+artifacts restored from saved-dist after guard tests; sha/size unchanged
+-rwxr-xr-x@ 1 sqb  staff  34775424 12月 22 21:57 /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppImage
+-rw-r--r--@ 1 sqb  staff  34293163 12月 22 21:57 /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz
+c7d9ce0cfa7d8003a73e656afcfc6f19810536fbdec1d45ad24898c14a1fa0ee  /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppImage
+a6f10bd0e524614c0c66b42d3e6b3afd9bb9041051440933bc16f2be6b97acac  /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz
+expected AppImage sha256 c7d9ce0cfa7d8003a73e656afcfc6f19810536fbdec1d45ad24898c14a1fa0ee size 34775424
+expected tar.gz   sha256 a6f10bd0e524614c0c66b42d3e6b3afd9bb9041051440933bc16f2be6b97acac size 34293163

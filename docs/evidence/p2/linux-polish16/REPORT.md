@@ -26,14 +26,17 @@
 | AppImageKit 最后一个固定 tag **release 12**（2019-05-01），asset `appimagetool-aarch64.AppImage`，6,263,984 B，sha256 `c9d058310a4e04b9fbbd81340fff2b5fb44943a630b31881e321719f271bd41a`（SHA-1 `0161f6d1d2212c9d5333e13da5f2ed4502c3ab8e` 与 release 的 `.zsync` 头一致） | 能生成 AppImage（34,776,240 B，sha256 `9ba4390d…eb3af`），但其内嵌 runtime 的 `DT_NEEDED` 含**未版本化 `libz.so`**；在干净 `ubuntu:24.04`（只有 `libz.so.1`，无 `zlib1g-dev`）启动即报 `error while loading shared libraries: libz.so`，退出 127。**弃用**，证据 `release12-package-linux.log`、`release12-runtime-libz-failure.log`。 |
 | AppImageKit `continuous` release asset（2023-03-08），`https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-aarch64.AppImage`，6,115,712 B，sha256 `a48972e5ae91c944c5a7c80214e7e0a42dd6aa3ae979d8756203512a74ff574d`（SHA-1 `17d08c58364207033e1874ea9c0023041d720162` 与同 release `.zsync` 头一致；自报 `appimagetool, continuous build (commit 5735cc5), build <local dev build> built on 2023-03-08 22:51:59 UTC`） | runtime `DT_NEEDED` 为 `libdl.so.2 libpthread.so.0 libz.so.1 libc.so.6 ld-linux-aarch64.so.1`（干净 Ubuntu 24.04 具备）；`--appimage-extract-and-run` / `APPIMAGE_EXTRACT_AND_RUN=1` 均可用且不污染 stdout（0 B）。**采用**。 |
 
-`continuous` 是移动 tag，不能像固定 tag 那样按名字钉死：脚本要求调用者传 `APPIMAGETOOL_SHA256`（不符即 fail-closed），
+`continuous` 是移动 tag，不能像固定 tag 那样按名字钉死：脚本要求调用者必须传 `APPIMAGETOOL_SHA256`（未设置/非 64 位十六进制/不符均 fail-closed，绝不运行未校验工具），
 并始终打印工具路径与 sha256；`docs/PLATFORM.md` §3.2 与脚本头注写死 URL/SHA-256/自报版本。下载只走 GitHub 发布 asset
 （经 GitHub API asset endpoint 的 ranged 请求分段取回，因本网络直连 GitHub 发布下载约 3–4 KB/s 且多次停滞；取回后大小与
 `.zsync` 的 SHA-1 逐字节核对，并记录 sha256）。没有使用 curl|sh、未固定镜像或第三方镜像。
 
 ### 2.2 脚本行为（`scripts/package-linux.sh`）
 
-- `APPIMAGETOOL` 指定但不可执行 → 失败；打印 `appimagetool <path> (sha256 …)`；`APPIMAGETOOL_SHA256` 设置且不符 → 失败。
+- `APPIMAGETOOL` 指定（或 PATH 找到）但不可执行 → 失败；`APPIMAGETOOL_SHA256` **必需**（未设置、非 64 位十六进制、
+  或与工具实际 sha256 不符 → 失败）；打印 `appimagetool <path> (sha256 …)`。
+- 工具成功后若输出为空、非 ELF、大小读取为空/非数值/不在 [1 MiB, 2×AppDir]、或 AppImage sha256 为空/非 64 位十六进制
+  → 删除半成品并失败（修复空值绕过算术比较的漏洞）。
 - `ARCH=<uname -m> <tool> <AppDir> <Editroom-<ver>-<arch>.AppImage>`；工具非 0 退出、未产出文件、非 ELF（魔数
   `7f 45 4c 46`）、或大小不合理（< 1 MiB 或 > 2×AppDir 体积）→ **删除半成品并失败**；成功后打印并记录大小与 sha256。
 - 未提供 `APPIMAGETOOL` 时保持旧行为：只出 AppDir + tar.gz，打印固定工具的获取/校验/运行命令，`REQUIRE_APPIMAGE=1` 才失败。
@@ -139,7 +142,8 @@
   真实桌面双击、带 FUSE 的真机/容器待补。
 - AppImage runtime（2023-03-08）自身依赖 `libz.so.1`（干净 Ubuntu 24.04 自带；无 zlib 的极简系统/其它发行版未验证）。
 - appimagetool 来自 `continuous` 移动 tag，以记录的 SHA-256 固定校验，不是不可变固定 tag（release 12 的固定 tag 因
-  runtime 链接未版本化 `libz.so` 不可用，见 §2.1）；若 upstream 重新上传该 asset，`APPIMAGETOOL_SHA256` 会使其明确失败而不是静默换工具。
+  runtime 链接未版本化 `libz.so` 不可用，见 §2.1；其复现命令、退出码 127 与 `libz.so` stderr 记在
+  `release12-runtime-libz-failure.log`，重打包日志 `review-fixes/release12-repackage.log`）；若 upstream 重新上传该 asset，`APPIMAGETOOL_SHA256` 会使其明确失败而不是静默换工具。
 - 真实不装 FFmpeg 的 Linux 实体机、其它发行版/架构、x86_64 打包、老于 glibc 2.39 的系统、Wayland 与真实桌面未验证；
   Linux 全量 workspace 测试本轮未在容器重跑（Rust 源未改；macOS 门禁见 `gates/`）；Linux release 的 7 条 `dead_code`
   警告（issue 46）未改，仍保留。
@@ -150,3 +154,23 @@
   「colima is not running」（`colima-stop.log`、`colima-status-after-stop.log`），未操作其它 colima 实例。
 - 宿主上原本有一个指向不存在目录的 `~/Library/Caches/colima` 损坏符号链接（`colima start` 报 `mkdir ... file exists`）；
   本轮按该链接目标只在外盘创建了 `/Volumes/DataExt/tmp/colima/_cache/colima` 目录使其可解析，未改符号链接本身。
+
+## 7. 评审复核修订（ACCEPT WITH CHANGES，2026-12-22）
+
+评审基 HEAD `14bbb0a`（无 P0/P1，5 个 P2）；本路在 `team/linux-polish16` 内合入 main `c74a961`
+（`notarize16` + `release-docs16`，合并提交解决 `docs/PLATFORM.md` §4 与 `docs/issues/README.md` 第 47 行冲突，保留 macOS
+已公证/文档完成 + Linux AppImage/许可全文完成），并完成以下修订：
+
+| 项 | 处置与验证 |
+| --- | --- |
+| P2-1 状态矩阵矛盾 | `docs/PLATFORM.md` §0 的 Linux 行改为 `linux-polish16`：新 tar **34,293,163 B** / sha256 `a6f10bd0…97acac`、AppImage **34,775,424 B** / sha256 `c7d9ce0c…a1fa0ee`（ELF 校验、固定 SHA-256 appimagetool）、9 个许可/来源文件 + `third-party/` 15 包 copyright 全文与 `INDEX.txt`（23 行）、AppImage 已产出且 FUSE 直接运行未验证、证据 `docs/evidence/p2/linux-polish16/`。 |
+| P2-2 SHA-256 可选 | `scripts/package-linux.sh`：只要 `APPIMAGETOOL` 指定或 PATH 找到工具，`APPIMAGETOOL_SHA256` 即为**必需**（未设置、非 64 位十六进制、不匹配均 exit 1，工具不运行）；头注/PLATFORM/REPORT 措辞同步。假工具负向测试 11 例全 PASS（`review-fixes/fake-tool-tests.txt`、`review-fixes/fake-tool/T*.log`、驱动 `review-fixes/run-fake-tool-tests.sh`）：未设置、不匹配、非十六进制、过短、不可执行、非 ELF、过小、工具退出 3（半成品删除）、无输出。 |
+| P2-3 空值/非数值绕过 | 新增 `case` 守卫：空/非数值 AppImage size、空/非数值 AppDir `du` 结果、空/非十六进制/非 64 位 AppImage sha256 都 `rm -f` 半成品并 exit 1；用 PATH shim（`review-fixes/fake-tool/shim-stat`、`shim-sha256sum`）分别触发 T10/T11 PASS。 |
+| P2-4 退出码与失败日志 | `verify-clean-container.sh`/`verify-appimage-clean.sh` 现在写入 `<out>/verify.rc`，并 `chmod +x`；重跑后 `verify-clean-container.rc`=0、`verify-appimage-clean.rc`=0（`clean-container/verify.rc`、`clean-container-appimage/verify.rc` 同为 0，`rc.txt` 11 步 / 6 步全 0）。`release12-runtime-libz-failure.log` 重建为命令 + 退出码（三条路径均 exit 127、stdout 0 B、stderr `libz.so`），重打包日志 `review-fixes/release12-repackage.log`（release12 AppImage 34,776,240 B，仅用于失败复现；最终产物已从 `saved-dist` 原样恢复，sha/size 不变，见 `review-fixes/artifacts-unchanged.txt`）。 |
+| P2-5 SC2034 | verify 循环改为 `read -r idx_soname _ _ idx_files _`；`shellcheck -S warning scripts/package-linux.sh` 与两个 verify 脚本 rc 0（`review-fixes/shellcheck.log`）。 |
+| 合并与检查 | 合并 main `c74a961`；合并后因只改 shell 守卫/文档（无 Rust 变化）未重跑全量容器打包与完整 gates；补跑 `bash -n`、`shellcheck`、`cargo fmt --all -- --check`、`scripts/api-snapshot.sh --check`、`dup-ledger.py --check`/`--selftest` 全 rc 0（`review-fixes/*.log`）。先前干净树全量门禁（HEAD 375bf2e，10/10 exit 0、78 suites 1493 passed）保留在 `gates/`；最终产物 tar/AppImage 保持原 sha 与大小，未重新生成。 |
+
+**colima stop 日志里的 `cd:` 行**：首次 `colima stop` 从宿主 cwd `/Volumes/DataExt/GitHub/editroom-rs` 调用时出现
+`bash: line 1: cd: /Volumes/DataExt/GitHub/editroom-rs: No such file or directory`：colima 在 guest 侧沿用了宿主
+cwd，而该 VM 只挂载了任务外盘目录、没有仓库根路径。从 guest 可见路径 `/Volumes/DataExt/tmp` 重跑 `colima stop`（rc 0）
+后该行消失（`colima-stop.log` 中 `cd:` 计数 0），确认无害；结束时 `colima status` rc 1「colima is not running」。

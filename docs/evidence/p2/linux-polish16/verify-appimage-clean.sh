@@ -132,4 +132,5 @@ for probe in probe-flag.txt probe-env.txt probe-extracted.txt; do
     fail=1
   fi
 done
+printf '%s\n' "$fail" > "$out/verify.rc"
 exit "$fail"

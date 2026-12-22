@@ -1,1 +1,22 @@
+Release-12 appimagetool AppImage (fixed tag, 2019 runtime) on stock ubuntu:24.04 (--network none, no libz.so dev link)
+artifact: Editroom-0.1.0-aarch64.AppImage size 34776240 sha256 ad9d7de0e619a3a1d7e46343ac8683dfec18c4a5f5e9fde6c5ef4f7fe62f6f4f
+runtime DT_NEEDED: libdl.so.2 libpthread.so.0 libz.so libc.so.6 ld-linux-aarch64.so.1  (unversioned libz.so)
+
+== command 1 (direct/FUSE) ==
+docker run --rm --network none -e HOME=/tmp -v <appimage>:/work/Editroom.AppImage:ro -v <out>:/work ubuntu:24.04 /work/Editroom.AppImage --new --import /work/clip.mp4 --append --export /work/out-direct.mp4
+exit=127
+stdout (       0 bytes):
+stderr:
+/work/Editroom.AppImage: error while loading shared libraries: libz.so: cannot open shared object file: No such file or directory
+
+== command 2 (--appimage-extract-and-run) ==
+docker run --rm --network none ... ubuntu:24.04 sh -c 'exec /work/Editroom.AppImage --appimage-extract-and-run --new --import /work/clip.mp4 --append --export /work/out-flag.mp4'
+exit=127
+stderr:
+/work/Editroom.AppImage: error while loading shared libraries: libz.so: cannot open shared object file: No such file or directory
+
+== command 3 (APPIMAGE_EXTRACT_AND_RUN=1) ==
+docker run --rm --network none -e APPIMAGE_EXTRACT_AND_RUN=1 ... ubuntu:24.04 sh -c 'exec /work/Editroom.AppImage --new --import /work/clip.mp4 --append --export /work/out-env.mp4'
+exit=127
+stderr:
 /work/Editroom.AppImage: error while loading shared libraries: libz.so: cannot open shared object file: No such file or directory

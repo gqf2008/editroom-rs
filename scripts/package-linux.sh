@@ -24,8 +24,10 @@
 #                  the unversioned libz.so in its runtime, so its AppImages do
 #                  not start on a stock Ubuntu without zlib1g-dev; `continuous`
 #                  links libz.so.1 instead (see REPORT.md).
-#   APPIMAGETOOL_SHA256  expected SHA-256 of the APPIMAGETOOL file; when set the
-#                  tool is verified before it runs and a mismatch fails closed
+#   APPIMAGETOOL_SHA256  REQUIRED whenever APPIMAGETOOL is set or an
+#                  `appimagetool` is found on PATH: expected 64-hex SHA-256 of
+#                  the APPIMAGETOOL file. The tool is never run unverified; a
+#                  missing/malformed/mismatching value fails closed.
 #   REQUIRE_APPIMAGE=1  fail if appimagetool is absent (default: produce the
 #                  AppDir + tar.gz and print how to make the AppImage)
 #   FFMPEG_CLI_PREFIX  FFmpeg prefix whose bin/ffmpeg + bin/ffprobe are bundled
@@ -789,14 +791,31 @@ if [ -n "$tool" ]; then
     echo "package-linux: FAILED: appimagetool is not executable: $tool" >&2
     exit 1
   fi
-  tool_sha256="$(file_sha256 "$tool")"
-  if [ -z "$tool_sha256" ]; then
-    echo "package-linux: FAILED: cannot hash appimagetool: $tool" >&2
+  if [ -z "${APPIMAGETOOL_SHA256:-}" ]; then
+    echo "package-linux: FAILED: APPIMAGETOOL_SHA256 is required to run appimagetool ($tool); refusing to run an unverified tool" >&2
     exit 1
   fi
+  expected_tool_sha256="$(printf '%s' "$APPIMAGETOOL_SHA256" | tr 'A-F' 'a-f')"
+  case "$expected_tool_sha256" in
+    ''|*[!0-9a-f]*)
+      echo "package-linux: FAILED: APPIMAGETOOL_SHA256 is not a hex SHA-256: $APPIMAGETOOL_SHA256" >&2
+      exit 1
+      ;;
+  esac
+  if [ "${#expected_tool_sha256}" -ne 64 ]; then
+    echo "package-linux: FAILED: APPIMAGETOOL_SHA256 must be 64 hex characters (got ${#expected_tool_sha256}): $APPIMAGETOOL_SHA256" >&2
+    exit 1
+  fi
+  tool_sha256="$(file_sha256 "$tool" 2>/dev/null || true)"
+  case "$tool_sha256" in
+    ''|*[!0-9a-f]*)
+      echo "package-linux: FAILED: cannot hash appimagetool: $tool" >&2
+      exit 1
+      ;;
+  esac
   echo "package-linux: appimagetool $tool (sha256 $tool_sha256)"
-  if [ -n "${APPIMAGETOOL_SHA256:-}" ] && [ "$tool_sha256" != "${APPIMAGETOOL_SHA256}" ]; then
-    echo "package-linux: FAILED: appimagetool sha256 mismatch: expected $APPIMAGETOOL_SHA256, got $tool_sha256" >&2
+  if [ "$tool_sha256" != "$expected_tool_sha256" ]; then
+    echo "package-linux: FAILED: appimagetool sha256 mismatch: expected $expected_tool_sha256, got $tool_sha256" >&2
     exit 1
   fi
   appimage="$dist/Editroom-$version-$arch.AppImage"
@@ -819,14 +838,41 @@ if [ -n "$tool" ]; then
     echo "package-linux: FAILED: AppImage is not an ELF file (magic: ${appimage_magic:-none})" >&2
     exit 1
   fi
-  appimage_size="$(stat -c %s "$appimage" 2>/dev/null || stat -f %z "$appimage")"
-  appdir_bytes=$(( $(du -sk "$appdir" 2>/dev/null | awk '{print $1}') * 1024 ))
+  appimage_size="$(stat -c %s "$appimage" 2>/dev/null || stat -f %z "$appimage" 2>/dev/null || true)"
+  case "$appimage_size" in
+    ''|*[!0-9]*)
+      rm -f "$appimage"
+      echo "package-linux: FAILED: cannot read a numeric AppImage size (${appimage_size:-none})" >&2
+      exit 1
+      ;;
+  esac
+  appdir_kb="$(du -sk "$appdir" 2>/dev/null | awk '{print $1}')"
+  case "$appdir_kb" in
+    ''|*[!0-9]*)
+      rm -f "$appimage"
+      echo "package-linux: FAILED: cannot measure the AppDir size (${appdir_kb:-none})" >&2
+      exit 1
+      ;;
+  esac
+  appdir_bytes=$((appdir_kb * 1024))
   if [ "$appimage_size" -lt 1048576 ] || [ "$appimage_size" -gt $((appdir_bytes * 2)) ]; then
     rm -f "$appimage"
     echo "package-linux: FAILED: AppImage size $appimage_size bytes is not plausible for an AppDir of $appdir_bytes bytes" >&2
     exit 1
   fi
-  appimage_sha256="$(file_sha256 "$appimage")"
+  appimage_sha256="$(file_sha256 "$appimage" 2>/dev/null || true)"
+  case "$appimage_sha256" in
+    ''|*[!0-9a-f]*)
+      rm -f "$appimage"
+      echo "package-linux: FAILED: cannot hash the AppImage: $appimage" >&2
+      exit 1
+      ;;
+  esac
+  if [ "${#appimage_sha256}" -ne 64 ]; then
+    rm -f "$appimage"
+    echo "package-linux: FAILED: AppImage sha256 is not 64 hex characters (${#appimage_sha256}): $appimage" >&2
+    exit 1
+  fi
   echo "package-linux: AppImage $appimage ($appimage_size bytes, sha256 $appimage_sha256, ELF ok)"
 else
   echo "package-linux: appimagetool not found; AppDir and tar.gz are ready."
@@ -932,7 +978,7 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
       echo "package-linux: verify FAILED: third-party/INDEX.txt does not cover exactly the bundled libraries" >&2
       verify_fail=1
     fi
-    while IFS=$'\t' read -r idx_soname idx_pkg idx_ver idx_files idx_source; do
+    while IFS=$'\t' read -r idx_soname _ _ idx_files _; do
       case "$idx_soname" in ''|'#'*) continue ;; esac
       [ -n "$idx_files" ] || { echo "package-linux: verify FAILED: INDEX row without files: $idx_soname" >&2; verify_fail=1; continue; }
       IFS=';' read -ra idx_file_list <<< "$idx_files"

@@ -117,4 +117,5 @@ if ! grep -q 'libopenh264.so.7 => /opt/editroom/usr/lib/libopenh264.so.7' "$out/
   echo 'packaged ffmpeg does not resolve OpenH264 inside AppDir' >&2
   fail=1
 fi
+printf '%s\n' "$fail" > "$out/verify.rc"
 exit "$fail"

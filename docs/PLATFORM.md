@@ -9,7 +9,7 @@
 | 平台 | 构建 | 测试 | clippy / fmt | 开窗 / 冒烟 | 打包 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- |
 | **macOS**（Apple M4，Darwin 27.2.0，Rust 1.100.0，FFmpeg 8.1） | ✅ 已验证 | ✅ 已验证 | ✅ 已验证 | ✅ `scripts/smoke.sh` 离屏渲染（P1 + P2 重跑） | ✅ 自包含 LGPL FFmpeg 8.1.4 app/DMG；Developer ID hardened runtime；**已公证 + staple**（`notarize16`，app 与签名 DMG 均 `source=Notarized Developer ID`） | 基线平台 |
-| **Linux**（colima VM + Ubuntu 24.04 arm64 容器，glibc 2.39，Rust 1.100.0，自建 FFmpeg 8.1.4 LGPL，2026-12-22 `release-linux15` 复核修订） | ✅ 已验证（`ldd` 无缺失、无 GPL 库；release 构建通过；暂存副本 `strip --strip-debug`） | ⚠ 上次全量 Linux 容器门禁 **1034 passed / 0 failed**（2026-12-19；本次未重跑全量 Linux 测试；macOS 1493 passed / 0 failed） | ✅ fmt / clippy / clippy-evidence（同上历史轮；本次 macOS 10 项全 0） | ✅ `scripts/smoke.sh` X11 抓新窗口（YMAX=235）；Wayland headless cage 截图非空白；weston 无 `wl_seat` | ✅ `package-linux.sh`：**34,272,979 B** tar.gz；23 库含 OpenH264；8 个许可/来源文件；CLI `$ORIGIN/../lib` 与库 `$ORIGIN` RUNPATH；干净无 FFmpeg Ubuntu 中直接 CLI、AppRun 导出、强制 libopenh264 重编码全过；AppImage 未产出 | 见 §3.2，证据 `docs/evidence/p2/release-linux15/`；历史 `wave4-platform/` |
+| **Linux**（colima VM + Ubuntu 24.04 arm64 容器，glibc 2.39，Rust 1.100.0，自建 FFmpeg 8.1.4 LGPL，2026-12-22 `linux-polish16` AppImage + 随包库许可全文 / `release-linux15` 复核修订） | ✅ 已验证（`ldd` 无缺失、无 GPL 库；release 构建通过；暂存副本 `strip --strip-debug`） | ⚠ 上次全量 Linux 容器门禁 **1034 passed / 0 failed**（2026-12-19；本轮未重跑全量 Linux 测试；macOS 1493 passed / 0 failed） | ✅ fmt / clippy / clippy-evidence（同上历史轮；本轮 macOS 10 项全 0） | ✅ `scripts/smoke.sh` X11 抓新窗口（YMAX=235）；Wayland headless cage 截图非空白；weston 无 `wl_seat` | ✅ `package-linux.sh`：**34,293,163 B** tar.gz（sha256 `a6f10bd0…97acac`）与 **34,775,424 B** AppImage（sha256 `c7d9ce0c…a1fa0ee`，固定 SHA-256 appimagetool，ELF 校验）；23 库含 OpenH264；9 个许可/来源文件 + `third-party/` 15 个 Ubuntu 包 copyright 全文与 `INDEX.txt`（23 行 = 15 包 + 7 个 FFmpeg 源码构建库，无缺口，fail-closed）；CLI `$ORIGIN/../lib` 与库 `$ORIGIN` RUNPATH；干净无 FFmpeg Ubuntu 中直接 CLI、AppRun 导出、强制 libopenh264 重编码全过；AppImage 在干净无网络容器 `--appimage-extract-and-run`/`APPIMAGE_EXTRACT_AND_RUN=1` 导出 exit 0、stdout 0（FUSE 直接运行未验证） | 见 §3.2，证据 `docs/evidence/p2/linux-polish16/`、历史 `docs/evidence/p2/release-linux15/`、`wave4-platform/` |
 | **Linux**（Ubuntu 22.04 真机，Rust 1.100.0，FFmpeg CLI 4.4.2） | ❌ 缺系统开发库（`ffmpeg-sys-next` 找不到 `libavutil.pc`） | ❌ 同构建；`editroom-project` 58 个测试 ✅ | fmt ✅；clippy ❌（`alsa-sys` 找不到 `alsa.pc`） | ❌ 构建失败，未到 Xvfb | ⚠ 脚本在 172 上跑到 `cargo build` 失败（exit 101），未产出 AppDir | 环境阻塞，见 §1 |
 | **Windows**（`x86_64-pc-windows-msvc` / 交叉 `x86_64-pc-windows-gnu`） | ⚠ 仅配置/交叉 check（`cargo metadata`；`editroom-project`、`editroom-audio`、`editroom-settings` 的 windows-gnu `cargo check` ✅；另用临时交叉检查 crate 对改动的 `sysinfo.rs`/`util.rs`/`history.rs`/`ffmpeg.rs`/整个 `editroom-analysis` 做了 windows-gnu `cargo check` ✅；`editroom-app` 仍停缺 Windows FFmpeg 前缀；见 §2.4/§2.5） | ❌ 未验证（**未在 Windows 实机验证**） | ❌ 未验证 | ❌ 未验证 | ⚠ `package-windows.ps1` 已补严格自包含预检、全部 FFmpeg bin DLL/CLI、许可/NOTICE、SHA256 清单；仍是未运行草稿，实机清单见 `docs/WINDOWS-VALIDATION.md` | 见 §2（**全部未在 Windows 实机验证**） |
 
@@ -376,7 +376,7 @@ CLI configure 行）、`OpenH264-COPYING`、`OpenH264-SOURCE-OFFER.txt`、`THIRD
 soname → 包名/版本/版权文件/随包来源与版权文件 sha256；7 个 FFmpeg 运行时库来自钉死的 LGPL 源码构建，索引指向
 `FFmpeg-LICENSE`/`FFmpeg-COPYING.LGPLv2.1`/`FFmpeg-SOURCE-OFFER.txt`；任一随包库找不到所属包、版权文件为空或索引缺行
 即 fail-closed → `tar -czf` 成 `Editroom-<ver>-linux-<arch>.tar.gz` → 若 `appimagetool` 在 PATH 或 `APPIMAGETOOL`
-指定则（先校验可执行、打印 sha256、`APPIMAGETOOL_SHA256` 设置时不符即失败）`ARCH=<arch> appimagetool <AppDir>
+指定则（先校验可执行、打印 sha256、`APPIMAGETOOL_SHA256` **必需**——未设置/非 64 位十六进制/不符即失败，绝不运行未校验工具）`ARCH=<arch> appimagetool <AppDir>
 <Editroom-<ver>-<arch>.AppImage>`；失败时删除半成品并报错，成功后校验 ELF 魔数（`7f 45 4c 46`）与大小合理
 （≥1 MiB 且 ≤ 2×AppDir 体积），打印大小与 sha256；没有 `appimagetool` 则打印获取与运行命令（脚本不自动下载，
 `REQUIRE_APPIMAGE=1` 才判失败）。
@@ -391,7 +391,7 @@ asset `https://github.com/AppImage/AppImageKit/releases/download/continuous/appi
 `libz.so`，生成的 AppImage 在干净 `ubuntu:24.04`（只有 `libz.so.1`，无 `zlib1g-dev`）上启动即报
 `error while loading shared libraries: libz.so`（实测见 `docs/evidence/p2/linux-polish16/`）；`continuous`
 runtime 链接 `libz.so.1`，且 `APPIMAGE_EXTRACT_AND_RUN=1`/`--appimage-extract-and-run` 不污染 stdout。
-`continuous` 是移动 tag，因此以记录的 SHA-256 固定并在脚本里用 `APPIMAGETOOL_SHA256` 校验（不符即失败）。下载到外盘后以
+`continuous` 是移动 tag，因此以记录的 SHA-256 固定；脚本要求 `APPIMAGETOOL_SHA256` 必需（未设置、格式错误或不符都 fail-closed，不运行未校验工具）。下载到外盘后以
 `APPIMAGETOOL=<path> APPIMAGETOOL_SHA256=<sha256>` 传给脚本即可。容器无 FUSE 时可用
 `APPIMAGE_EXTRACT_AND_RUN=1` 或 `--appimage-extract-and-run` 运行 appimagetool 与生成的 AppImage。
 运行基线是构建机 Ubuntu 24.04 的 **glibc 2.39**；随包 ELF 引用的最高版本符号为 `GLIBC_2.39`、`GLIBCXX_3.4`、
