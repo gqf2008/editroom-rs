@@ -878,15 +878,30 @@ impl Engine {
         // and the composed export draw; a hidden track draws nothing.
         // The unavailable note is only for a frame that actually has no
         // captions: cached transcripts with the provider currently unavailable
-        // still draw, and must not be labelled "unavailable".
-        let (caption_blocks, caption_note) = {
+        // still draw, and must not be labelled "unavailable". When some
+        // captioned assets produced blocks but others failed or had no
+        // provider, the frame still draws and gets a short partial-transcript
+        // note instead of silently dropping the missing assets.
+        let (caption_blocks, caption_note, partial_note) = {
             let project = self.project();
             if project.captions.as_ref().is_some_and(|track| !track.hidden) {
-                let (blocks, unavailable) = editroom_analysis::caption_blocks(project);
-                let note = if blocks.is_empty() { unavailable } else { None };
-                (Some(blocks), note)
+                let report = editroom_analysis::caption_blocks_report(project);
+                if report.blocks.is_empty() {
+                    (Some(report.blocks), report.unavailable, None)
+                } else if report.failures.is_empty() {
+                    (Some(report.blocks), None, None)
+                } else {
+                    (
+                        Some(report.blocks),
+                        None,
+                        Some(format!(
+                            "partial transcripts ({})",
+                            caption_failure_summary(&report.failures)
+                        )),
+                    )
+                }
             } else {
-                (None, None)
+                (None, None, None)
             }
         };
         let frame = self
@@ -907,6 +922,9 @@ impl Engine {
         }
         if let Some(reason) = &caption_note {
             text.push_str(&format!(" Captions: transcripts unavailable ({reason})."));
+        }
+        if let Some(partial) = &partial_note {
+            text.push_str(&format!(" Captions: {partial}."));
         }
         Ok(json!({
             "__mcp_content": [
@@ -5415,6 +5433,31 @@ impl Args<'_> {
 /// The base file name for a named export: path separators (`/`, `\`, `:`)
 /// and control characters become `-`, trimmed; blank or dot-only names
 /// become `Untitled`.
+/// A bounded summary of the captioned assets whose transcripts could not be
+/// obtained, for `get_frame`'s partial-transcript note:
+/// `N failed/unavailable: name (reason); ...`.
+fn caption_failure_summary(failures: &[editroom_analysis::CaptionFailure]) -> String {
+    const MAX_LISTED: usize = 3;
+    const MAX_REASON_CHARS: usize = 80;
+    let mut parts: Vec<String> = Vec::new();
+    for failure in failures.iter().take(MAX_LISTED) {
+        let mut reason: String = failure.reason.chars().take(MAX_REASON_CHARS).collect();
+        if failure.reason.chars().count() > MAX_REASON_CHARS {
+            reason.push_str("...");
+        }
+        parts.push(format!("{} ({reason})", failure.name));
+    }
+    let mut summary = format!(
+        "{} failed/unavailable: {}",
+        failures.len(),
+        parts.join("; ")
+    );
+    if failures.len() > MAX_LISTED {
+        summary.push_str(&format!("; +{} more", failures.len() - MAX_LISTED));
+    }
+    summary
+}
+
 fn sanitize_export_name(raw: &str) -> String {
     let replaced: String = raw
         .trim()

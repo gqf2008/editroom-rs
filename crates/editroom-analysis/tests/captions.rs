@@ -10,7 +10,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use common::{call_count, scratch, shell_script};
-use editroom_analysis::{AnalysisConfig, CliFlavor, caption_blocks_with, caption_transcripts_with};
+use editroom_analysis::{
+    AnalysisConfig, CliFlavor, caption_blocks_report_with, caption_blocks_with,
+    caption_transcripts_with,
+};
 use editroom_project::captions::CaptionTrack;
 use editroom_project::{Clip, ClipKind, MediaAsset, MediaKind, Project};
 
@@ -25,6 +28,57 @@ fn fake_whisper(dir: &Path, counter: &Path) -> PathBuf {
         WORDS_JSON.replace('\'', "'\\''"),
     );
     shell_script(&dir.join("fake-whisper-cli"), &body)
+}
+
+/// A fake whisper CLI that fails (exit 1, no output) whenever its arguments
+/// mention `marker` (a source file name) and writes `WORDS_JSON` otherwise.
+fn fake_whisper_failing_on(dir: &Path, counter: &Path, marker: &str) -> PathBuf {
+    let body = format!(
+        "printf '%s\\n' \"$*\" >> \"{}\"\ncase \"$*\" in *{marker}*) exit 1;; esac\nout=\"\"\nprev=\"\"\nfor a in \"$@\"; do\n  if [ \"$prev\" = \"-of\" ]; then out=\"$a\"; fi\n  prev=\"$a\"\ndone\nprintf '%s' '{}' > \"$out.json\"\n",
+        counter.display(),
+        WORDS_JSON.replace('\'', "'\\''"),
+    );
+    shell_script(&dir.join("fake-whisper-cli"), &body)
+}
+
+/// A project with two captioned audio clips (the second one starting at 3 s)
+/// backed by two different media files.
+fn project_with_two_captioned_audio(first: &Path, second: &Path) -> Project {
+    let mut project = Project::new(320, 180, 30.0);
+    let track = project.audio_tracks[0].id;
+    for (index, media) in [first, second].into_iter().enumerate() {
+        let asset_id = editroom_project::Marker::new(index as f64, "").id;
+        project.assets.push(MediaAsset {
+            id: asset_id,
+            path: media.display().to_string(),
+            relative_path: None,
+            playable_path: None,
+            name: media
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "voice.wav".to_owned()),
+            kind: MediaKind::Audio,
+            duration: 3.0,
+            width: 0,
+            height: 0,
+            fps: 0.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        });
+        project.clips.push(Clip {
+            id: editroom_project::Marker::new(index as f64, "").id,
+            track_id: track,
+            kind: ClipKind::Audio,
+            asset_id: Some(asset_id),
+            start: index as f64 * 3.0,
+            duration: 3.0,
+            captioned: Some(true),
+            ..Clip::default()
+        });
+    }
+    project.captions = Some(CaptionTrack::default());
+    project
 }
 
 fn project_with_captioned_audio(media: &Path, has_audio: bool) -> Project {
@@ -148,4 +202,87 @@ fn assets_without_audio_or_offline_files_are_skipped_without_a_provider_run() {
     assert!(words.is_empty(), "an offline asset is skipped");
     assert!(reason.is_none());
     assert_eq!(call_count(&counter), 0, "nothing was transcribed");
+}
+
+#[test]
+fn partial_transcript_failures_are_reported_alongside_the_successful_blocks() {
+    let dir = scratch("captions-partial");
+    let good = dir.join("good-voice.wav");
+    let bad = dir.join("fail-voice.wav");
+    std::fs::write(&good, b"0123456789").expect("good media");
+    std::fs::write(&bad, b"0123456789").expect("bad media");
+    let model = dir.join("model.bin");
+    std::fs::write(&model, b"model").expect("model");
+    let counter = dir.join("calls.log");
+    let script = fake_whisper_failing_on(&dir, &counter, "fail-voice");
+    let cache = dir.join("cache");
+    let config = config(&script, &model, &cache);
+    let project = project_with_two_captioned_audio(&good, &bad);
+
+    let report = caption_blocks_report_with(&project, &config);
+    assert!(
+        !report.blocks.is_empty(),
+        "the good asset's transcript still produces blocks"
+    );
+    assert_eq!(report.failures.len(), 1, "failures: {:?}", report.failures);
+    assert_eq!(report.failures[0].name, "fail-voice.wav");
+    assert!(
+        !report.failures[0].reason.is_empty(),
+        "the failure carries the provider's reason"
+    );
+    assert!(
+        report.unavailable.is_some(),
+        "the legacy unavailable reason is the first failure"
+    );
+    let (blocks, reason) = caption_blocks_with(&project, &config);
+    assert_eq!(
+        blocks, report.blocks,
+        "caption_blocks_with keeps its meaning"
+    );
+    assert_eq!(reason, report.unavailable);
+}
+
+#[test]
+fn a_cached_asset_still_reports_blocks_while_another_asset_has_no_provider() {
+    let dir = scratch("captions-cached-partial");
+    let good = dir.join("good-voice.wav");
+    let bad = dir.join("other-voice.wav");
+    std::fs::write(&good, b"0123456789").expect("good media");
+    std::fs::write(&bad, b"0123456789").expect("other media");
+    let model = dir.join("model.bin");
+    std::fs::write(&model, b"model").expect("model");
+    let counter = dir.join("calls.log");
+    let script = fake_whisper(&dir, &counter);
+    let cache = dir.join("cache");
+    let config = config(&script, &model, &cache);
+    // Prime the cache for the good asset only.
+    let good_only = project_with_captioned_audio(&good, true);
+    let (words, reason) = caption_transcripts_with(&good_only, &config);
+    assert!(reason.is_none(), "reason: {reason:?}");
+    assert!(!words.is_empty());
+    // The provider becomes unavailable (the CLI is no longer executable)
+    // while the cache keeps the good asset's transcript.
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut permissions = std::fs::metadata(&script)
+            .expect("script metadata")
+            .permissions();
+        permissions.set_mode(0o644);
+        std::fs::set_permissions(&script, permissions).expect("script chmod");
+    }
+    let project = project_with_two_captioned_audio(&good, &bad);
+    let report = caption_blocks_report_with(&project, &config);
+    assert!(
+        !report.blocks.is_empty(),
+        "the cached asset's words still produce blocks"
+    );
+    assert_eq!(report.failures.len(), 1, "failures: {:?}", report.failures);
+    assert_eq!(report.failures[0].name, "other-voice.wav");
+    assert!(
+        report.failures[0].reason.contains("not executable")
+            || report.failures[0].reason.contains("unavailable"),
+        "reason: {}",
+        report.failures[0].reason
+    );
+    assert!(report.unavailable.is_some());
 }

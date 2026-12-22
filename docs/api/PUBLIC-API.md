@@ -112,6 +112,8 @@ pub enum Outcome<T>
 pub enum TaggerBackend
 pub enum TagKind
 pub fn aliases(name: &str) -> &'static [&'static str]
+pub fn caption_blocks_report_with(
+pub fn caption_blocks_report(project: &Project) -> CaptionBlocksReport
 pub fn caption_blocks_with(
 pub fn caption_blocks(project: &Project) -> (Vec<CaptionBlock>, Option<String>)
 pub fn caption_transcripts_with(
@@ -146,6 +148,8 @@ pub struct AnalysisConfig
 pub struct AssetFingerprint
 pub struct AssetTags
 pub struct CancelToken
+pub struct CaptionBlocksReport
+pub struct CaptionFailure
 pub struct ContactSheet
 pub struct ContactSheetOptions
 pub struct ExternalCmdTagger
