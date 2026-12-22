@@ -2,6 +2,13 @@
 
 > 重大决策留痕：背景、选项、结论、理由。按时间倒序。Owner 的硬约束优先于这里的任何一条。
 
+## D-023 · 2026-12-22 · 发布 v0.1.0（tag `v0.1.0` 推至本机 walgit `origin`）
+
+- **背景**：三平台自包含打包、macOS 公证/装订、发布文档与第三方声明、Linux AppImage 与许可全文均已交付并通过独立评审；Owner 于 2026-12-22 明确指示「打 tag 发版」。
+- **结论**：按 `docs/RELEASE.md` 在干净 `main` 上重跑 10 项门禁并保存证据后，创建 annotated tag `v0.1.0` 并推送到 `origin`（仅本机 walgit 8081 实例）；发布说明为 `CHANGELOG.md` 0.1.0 节与 `docs/RELEASE.md`。
+- **产物（外盘 `dist/`，不入库）**：macOS DMG 25,151,708 B sha256 `4ed63b8523a54d7e46d6747175f44c330fae1320fc94c6035b597afed8e08158`（已签名/公证/装订）；Linux AppImage 34,775,424 B sha256 `c7d9ce0cfa7d8003a73e656afcfc6f19810536fbdec1d45ad24898c14a1fa0ee`、tar.gz 34,293,163 B sha256 `a6f10bd0e524614c0c66b42d3e6b3afd9bb9041051440933bc16f2be6b97acac`；Windows 无已验证产物（脚本/清单为未实机草稿）。
+- **边界**：未推送 GitHub/GitLab 或任何公开托管/应用商店；未宣称未验证项已通过（无 Homebrew 实体 Mac/x86_64/旧 macOS/quarantine 断网双击；Linux FUSE 直接运行/实体机/x86_64/Wayland；Windows 实机；OpenH264 专利与最终法务审核），均保留在 `docs/PLATFORM.md` §4、`docs/RELEASE.md` §6 与 issue 47。
+
 ## D-022 · 2026-12-22 · macOS 公证/装订由独立脚本完成，默认打包不上传
 
 - **背景**：`release-macos15` 只做了 Developer ID hardened runtime 签名，`spctl` 判 `Unnotarized Developer ID`；

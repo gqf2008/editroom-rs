@@ -414,8 +414,8 @@ Ubuntu 24.04 arm64 容器（`COLIMA_HOME=/Volumes/DataExt/tmp/colima-editroom-re
 `dpkg-query -W`，`/usr/share/doc/<pkg>/copyright` 原样复制到 `third-party/<pkg>/copyright`，无缺口）+ 7 个来自钉死
 LGPL 源码的 FFmpeg 运行时库（指向 `FFmpeg-LICENSE`/`FFmpeg-COPYING.LGPLv2.1`/`FFmpeg-SOURCE-OFFER.txt`）；
 verify 断言 INDEX 精确覆盖 manifest 的 23 个 soname 且引用文件非空。干净容器 AppDir 11 步 rc 全 0（导出 65,197 B、
-强制重编码 1920×1080 2,887,801 B，`Reencode { video_encoder: "libopenh264" }`）。发布前仍待：法务审核（OpenH264 专利
-条款等）、真实实体机/其它架构/发行版、Wayland、macOS 公证、Windows 实机、正式发布动作。
+强制重编码 1920×1080 2,887,801 B，`Reencode { video_encoder: "libopenh264" }`）。仍待：法务审核（OpenH264 专利
+条款等）、真实实体机/其它架构/发行版、Wayland、FUSE 直接运行、Windows 实机（macOS 公证与 v0.1.0 发布见 §3.1 与 `docs/RELEASE.md`）。
 
 **历史状态（2026-12-22 `team/release-linux15` 复核修订后，证据 `docs/evidence/p2/release-linux15/`）**：独立 colima + Ubuntu 24.04
 arm64 容器内打包 rc 0：`Editroom-0.1.0-linux-aarch64.tar.gz` **34,272,979 字节**，sha256

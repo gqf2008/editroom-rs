@@ -2,9 +2,9 @@
 
 本文件记录 editroom-rs 的显著变更。格式参照
 [Keep a Changelog 1.1.0](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循
-[Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。本项目尚无公开发布过的版本；
-首个版本 **0.1.0** 仍处于发布前状态（未打 tag、未对外发布，正式发布动作须 Owner 确认，
-见 [`docs/RELEASE.md`](docs/RELEASE.md)）。
+[Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。本项目首个版本 **0.1.0** 已于 2026-12-22 由 Owner 确认发布（annotated tag `v0.1.0`，
+推送到本机 walgit 实例 `origin`；GitHub/GitLab 等其它托管未授权、未推送，见
+[`docs/RELEASE.md`](docs/RELEASE.md)）。
 
 ## [Unreleased]
 
@@ -12,10 +12,11 @@
 
 ## [0.1.0] - 2026-12-22
 
-> **状态：未公开发布（not released）**。版本号仍为 `0.1.0`（`Cargo.toml`），
-> 尚未打 tag、未上传发布物、未对外发布；日期是发布前文档整理日期，不是发布日期。
-> 发布前检查清单、当前已验证/未验证状态见 [`docs/RELEASE.md`](docs/RELEASE.md)、
-> [`docs/PLATFORM.md`](docs/PLATFORM.md) 与 issue 47。
+> **状态：已发布（Released，2026-12-22，tag `v0.1.0`）**。版本号 `0.1.0`（`Cargo.toml`）；
+> macOS arm64 DMG 已 Developer ID 签名并经 Apple 公证/装订，Linux arm64 tar.gz 与 AppImage
+> 已自包含打包（含 FFmpeg/OpenH264 与 23 个随包库许可全文）；Windows 打包脚本与实机清单
+> 为未实机草稿（本次不提供已验证的 Windows 产物）。未验证项与已知限制如实列在下文与
+> [`docs/RELEASE.md`](docs/RELEASE.md)、[`docs/PLATFORM.md`](docs/PLATFORM.md)、issue 47。
 
 ### Added
 
@@ -65,10 +66,11 @@
   通过运行时 `applicationShouldTerminate:` 钩子走未保存确认面板。
 - **三平台构建、打包与发布准备**：
   - macOS：自建 LGPL-only FFmpeg 8.1.4 + OpenH264 2.7.0、`@rpath` 自包含
-    `Editroom.app`/DMG、Developer ID hardened runtime 签名（**未公证**）、随包许可与源码说明。
-  - Linux：`package-linux.sh` 自包含 AppDir/tar.gz，完整共享库闭包、GPL 守卫 fail-closed、
-    `$ORIGIN` RUNPATH、8 份许可/来源文件；在无网络、无系统 FFmpeg 的 `ubuntu:24.04`
-    容器中验证 AppRun 导出与包内 OpenH264 重编码（AppImage 未产出）。
+    `Editroom.app`/DMG、Developer ID hardened runtime 签名 + Apple 公证/装订（Notarized Developer ID）、随包许可与源码说明。
+  - Linux：`package-linux.sh` 自包含 AppDir/tar.gz 与 AppImage（固定 SHA-256 appimagetool），
+    完整共享库闭包、GPL 守卫 fail-closed、`$ORIGIN` RUNPATH、9 份许可/来源文件 +
+    23 个随包库 copyright 全文/INDEX；在无网络、无系统 FFmpeg 的 `ubuntu:24.04` 容器中验证
+    AppRun 导出、包内 OpenH264 重编码与 AppImage `--appimage-extract-and-run`（FUSE 直接运行未验证）。
   - Windows：`package-windows.ps1` 自包含打包草稿（fail-closed 预检、DLL/CLI/许可/
     NOTICE/SHA256 清单）与 `docs/WINDOWS-VALIDATION.md` 实机验证清单（**从未在 Windows 实机运行**）。
   - 发布文档：`docs/RELEASE.md`、`CHANGELOG.md`、`README.md` 安装/运行说明、
@@ -81,19 +83,19 @@
 
 ### Known limitations
 
-- **未发布**：0.1.0 未打 tag、未对外发布，版本号、CHANGELOG、发布说明与正式发布动作
-  仍待 Owner 确认（issue 47、`docs/RELEASE.md`）。
-- **macOS**：仅 Developer ID 签名、**未公证**（`spctl` 为 Unnotarized Developer ID；
-  公证需 Owner 授权上传 Apple）；只在同机 arm64 macOS 27.2.1 验证，未在从未安装
-  Homebrew 的实体 Mac 或 x86_64 上验证；声明最低 macOS 13.0，但只在 27.2.1 上实测；
-  Dock 图标右键 Quit/注销/关机的字面路径未执行（只验证同一 AppleEvent 的
-  `NSRunningApplication.terminate()`）；最小化/被完全遮挡窗口的外部终止是已知限制
-  （见 `docs/PLATFORM.md` §3.5/§4）。
-- **Linux**：仅在 colima Ubuntu 24.04 arm64 容器验证（glibc 2.39 基线）；AppImage 未产出
-  （无固定版本 `appimagetool`，未下载）；x86_64 打包、其它发行版、老于 glibc 2.39 的系统、
-  不装 FFmpeg 的实体机、Wayland 真实桌面与真实双击未验证；release-linux15 未重跑 Linux
-  全量 workspace 测试（上次全量容器门禁 1034 passed / 0 failed，2026-12-19）；release
-  7 条 `dead_code` 警告记入 issue 46（`docs/PLATFORM.md` §3.2/§4）。
+- **发布范围**：0.1.0 已按 Owner 确认打 annotated tag `v0.1.0` 并推至本机 walgit `origin`
+  （见 `docs/RELEASE.md`、`docs/decisions.md` D-023）；未推送 GitHub/GitLab 等其它托管、
+  未上公开商店；本次不提供已验证的 Windows 产物。
+- **macOS**：已 Developer ID 签名、Apple 公证并装订（`spctl` = Notarized Developer ID）；
+  只在同机 arm64 macOS 27.2.1 验证，未在从未安装 Homebrew 的实体 Mac、x86_64 或带
+  quarantine 的断网双击上验证；声明最低 macOS 13.0，但只在 27.2.1 上实测；Dock 图标右键
+  Quit/注销/关机的字面路径未执行（只验证同一 AppleEvent 的 `NSRunningApplication.terminate()`）；
+  最小化/被完全遮挡窗口的外部终止是已知限制（见 `docs/PLATFORM.md` §3.5/§4）。
+- **Linux**：仅在 colima Ubuntu 24.04 arm64 容器验证（glibc 2.39 基线）；AppImage 已产出并
+  验证 `--appimage-extract-and-run`，FUSE 直接运行、真实桌面双击未验证；x86_64 打包、
+  其它发行版、老于 glibc 2.39 的系统、不装 FFmpeg 的实体机、Wayland 真实桌面未验证；
+  未重跑 Linux 全量 workspace 测试（上次全量容器门禁 1034 passed / 0 failed，2026-12-19）；
+  release 7 条 `dead_code` 警告记入 issue 46（`docs/PLATFORM.md` §3.2/§4）。
 - **Windows**：全部未在 Windows 实机验证——构建、测试、`package-windows.ps1` 运行、
   图标资源嵌入、干净机器 DLL 解析、双击开窗与导入/预览/MP4/WAV 导出均待按
   `docs/WINDOWS-VALIDATION.md` 执行；无 MSI/Inno Setup 安装器（`docs/PLATFORM.md` §2/§3.3/§4）。

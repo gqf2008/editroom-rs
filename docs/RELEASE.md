@@ -1,23 +1,24 @@
 # RELEASE — 发版流程与检查清单
 
-本文是 editroom-rs 的发布前流程、产物清单与当前状态记录。
-**当前状态（2026-12-22）：版本号仍为 `0.1.0`，尚未公开发布**——没有打 tag、没有上传发布物、
-没有对外发布。正式版本号、CHANGELOG、打 tag 与对外发布动作须 **Owner 明确确认**；
-macOS 公证（上传 Apple）同样须 Owner 逐次授权。已验证/未验证的平台事实以
+本文是 editroom-rs 的发布流程、产物清单与当前状态记录。
+**当前状态（2026-12-22）：版本 `0.1.0` 已由 Owner 确认发布（annotated tag `v0.1.0`，
+推送到本机 walgit `origin`；GitHub/GitLab 等其它托管未授权）**。macOS arm64 DMG 已 Developer ID
+签名并经 Apple 公证/装订；Linux arm64 tar.gz 与 AppImage 已自包含打包并带许可全文；Windows
+打包脚本与实机清单仍是未实机草稿（本次不提供已验证的 Windows 产物）。已验证/未验证的平台事实以
 [`docs/PLATFORM.md`](PLATFORM.md) 为准，功能清单与已知限制见 [`../CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 0. 当前状态一览
 
 | 项目 | 状态 | 证据 / 说明 |
 | --- | --- | --- |
-| 版本号 | `0.1.0`（`Cargo.toml` `[workspace.package]`；未改动） | 打 tag/发布待 Owner 确认 |
-| CHANGELOG | 已写 `0.1.0 - 2026-12-22` 条目并注明「未公开发布」 | [`../CHANGELOG.md`](../CHANGELOG.md) |
+| 版本号 | `0.1.0`（`Cargo.toml` `[workspace.package]`） | 已发布 tag `v0.1.0`（Owner 2026-12-22 确认） |
+| CHANGELOG | `0.1.0 - 2026-12-22` 已标 Released（tag `v0.1.0`） | [`../CHANGELOG.md`](../CHANGELOG.md) |
 | Rust 第三方依赖声明 | 已生成：728 个第三方包（+ 15 个 workspace 成员），`NOASSERTION` 0 | [`THIRD-PARTY-RUST.md`](THIRD-PARTY-RUST.md)，`scripts/gen-third-party-notices.py --check` |
-| 干净 main 门禁 | Wave 15 最终 `scripts/gates.sh` 10/10 exit 0；1493 passed / 0 failed / 10 ignored（macOS arm64） | `docs/evidence/p2/release-linux15/`、`docs/REVIEW-P4.md` Wave 15 |
-| macOS 包 | 自包含 `.app`/DMG 已在本机构建并验证；Developer ID hardened runtime 签名，**未公证**（`spctl` = Unnotarized Developer ID） | `docs/PLATFORM.md` §3.1；`docs/evidence/p2/release-macos15/REPORT.md` |
-| Linux 包 | 自包含 `tar.gz` 在无网络、无系统 FFmpeg 的 `ubuntu:24.04` arm64 容器验证通过；**AppImage 未产出** | `docs/PLATFORM.md` §3.2；`docs/evidence/p2/release-linux15/REPORT.md` |
+| 干净 main 门禁 | 发布前最终 `scripts/gates.sh` 10/10 exit 0；1493 passed / 0 failed / 10 ignored（macOS arm64） | `docs/evidence/gates/`、`docs/REVIEW-P4.md` Wave 16 |
+| macOS 包 | 自包含 `.app`/DMG 25,151,708 B，Developer ID hardened runtime 签名 + **Apple 公证/装订**（`spctl` = Notarized Developer ID） | `docs/PLATFORM.md` §3.1；`docs/evidence/p2/notarize16/REPORT.md` |
+| Linux 包 | 自包含 `tar.gz` 34,293,163 B 与 `AppImage` 34,775,424 B，在无网络、无系统 FFmpeg 的 `ubuntu:24.04` arm64 容器验证通过（`--appimage-extract-and-run`；FUSE 直接运行未验证）；含 23 个随包库版权全文 | `docs/PLATFORM.md` §3.2；`docs/evidence/p2/linux-polish16/REPORT.md` |
 | Windows 包 | `package-windows.ps1` 与 `WINDOWS-VALIDATION.md` 是草稿；**从未在 Windows 实机执行** | `docs/PLATFORM.md` §3.3；`docs/WINDOWS-VALIDATION.md` |
-| 对外发布 | 未执行；需 Owner 确认 | 本文件 §5；`AGENTS.md` §1 授权表 |
+| 对外发布 | 已按 Owner 确认打 annotated tag `v0.1.0` 并推送本机 walgit `origin`；GitHub/GitLab 等其它托管未授权、未推送（Windows 无已验证产物） | 本文件 §5；`docs/decisions.md` D-023；`AGENTS.md` §1 授权表 |
 
 ## 1. 版本号、CHANGELOG 与发布说明
 
@@ -62,7 +63,7 @@ scripts/package-macos.sh --selftest                   # 打包脚本参数负向
 所有 cargo 命令 `-j` 不超过 8；任何构建/打包日志都不得包含凭据或 Apple 账号信息。
 打包脚本本身**不会**打 tag、推送、公证或发布。
 
-### 3.1 macOS：自包含 `.app` + DMG（未公证）
+### 3.1 macOS：自包含 `.app` + DMG（已公证）
 
 ```bash
 # 1) 固定版本 LGPL-only FFmpeg 8.1.4 + OpenH264 2.7.0（外盘前缀）
@@ -86,20 +87,23 @@ CARGO_JOBS=3 scripts/package-macos.sh \
 `env -i` 隔离导出 stdout 为空且包内 ffprobe 识别；包内有 FFmpeg LGPL/OpenH264 BSD/项目 MIT/
 AppIcon 许可与源码说明。`spctl` 在未公证时应如实报告 Unnotarized Developer ID，**不得声称已公证**。
 
-**公证步骤（另一路推进，通用步骤；当前未执行，须 Owner 逐次授权上传 Apple）**：
-在人类已把凭据放进钥匙串 profile 后，对实际 DMG 运行：
+**公证/装订（已完成，2026-12-22，`team/notarize16`）**：用显式调用才上传的 `scripts/notarize-macos.sh`
+（凭据从文件读入变量、不打印/不入库，日志脱敏；`--keychain-profile` 为可选非 argv 路线）：
 
 ```bash
-xcrun notarytool submit "$dmg" --keychain-profile "<profile>" --wait
-xcrun stapler staple "$dmg"
-xcrun stapler validate "$dmg"
-spctl -a -vv "$dmg"          # 挂载后对 .app 再核对一次
+scripts/notarize-macos.sh --dmg <dmg> --app <app> --identity "Developer ID Application: …" \
+  --apple-id-file <file> --team-id-file <file> --password-file <file>
 ```
 
-凭据只从钥匙串读取，不写进脚本、命令行或日志；公证完成后重新计算并记录 DMG 的 SHA-256。
-发布前还需在**从未安装 Homebrew 的实体 Mac** 与 x86_64/低版本 macOS 上复验（当前未验证）。
+流程：签 DMG → 提交 1 → staple DMG 与 app → 用 stapled app 重建签名 DMG → 提交 2 → staple 最终 DMG →
+validate/spctl/codesign/hdiutil。结果：两次提交 Accepted（`37c8196e…`、`3b46418d…`）；最终 DMG
+25,151,708 B，SHA-256 `4ed63b8523a54d7e46d6747175f44c330fae1320fc94c6035b597afed8e08158`；
+`spctl -t exec Editroom.app` 与 DMG `-t open` 均为 `accepted / Notarized Developer ID`；DMG 拷出 app
+隔离导出 rc 0/stdout 0。证据 `docs/evidence/p2/notarize16/`、`docs/decisions.md` D-022。
+仍需在**从未安装 Homebrew 的实体 Mac**、x86_64/低版本 macOS 以及带 quarantine 的断网双击上复验（当前未验证）。
+公证票据绑定本次构建字节，重建后需重跑脚本。
 
-### 3.2 Linux：自包含 AppDir + tar.gz（AppImage 待产出）
+### 3.2 Linux：自包含 AppDir + tar.gz + AppImage
 
 在 Linux 构建环境（如 `scripts/linux-colima.sh` 的 Ubuntu 24.04 arm64 容器，系统需 FFmpeg
 开发库与 GPUI 窗口开发库）中：
@@ -115,16 +119,20 @@ REQUIRE_APPIMAGE=1 scripts/package-linux.sh                   # 无 appimagetool
 - `Editroom-<version>-<arch>.AppDir/`（`AppRun`、`editroom-app.desktop`、图标、
   `usr/bin/editroom-app`、`usr/bin/ffmpeg`、`usr/bin/ffprobe`、`usr/lib/`、`usr/share/licenses/editroom/`）
 - `Editroom-<version>-linux-<arch>.tar.gz`
-- `Editroom-<version>-<arch>.AppImage`（仅当 `appimagetool` 可用；当前未产出）
+- `Editroom-<version>-<arch>.AppImage`（当前已产出：34,775,424 B，SHA-256
+  `c7d9ce0cfa7d8003a73e656afcfc6f19810536fbdec1d45ad24898c14a1fa0ee`；固定 AppImageKit
+  `continuous` asset + 写死 `APPIMAGETOOL_SHA256`，指定/找到工具时必须提供且匹配，否则 fail-closed）
 - `ldd-<arch>.txt`、`ldd-bundled-<arch>.txt`、`bundled-libraries-<arch>.txt`
 
 验收点：GPL 守卫 fail-closed（CLI/App 两侧 FFmpeg 配置与禁用库名，`--enable-gpl` 前缀必须拒绝）；
 `ldd` 无 `not found` 且所有非基础系统库落在 AppDir；`$ORIGIN` RUNPATH 使直接 CLI 不需
-`LD_LIBRARY_PATH`；8 份许可/来源文件齐全且非空；在**干净、无网络、无系统 FFmpeg** 的
-`ubuntu:24.04` 容器中跑 AppRun 无头导出（stdout 0 B）、强制重编码与包内 ffprobe（步骤见
-`docs/evidence/p2/release-linux15/REPORT.md`）；记录 glibc 基线（当前 2.39，arm64）。
-AppImage 需固定版本 `appimagetool` 并验证 FUSE 运行；x86_64、其它发行版/旧 glibc、实体机与
-Wayland 桌面当前均未验证。
+`LD_LIBRARY_PATH`；9 个许可/来源文件 + `third-party/`（23 个随包库 = 15 个 Ubuntu 包 copyright
+全文 + 7 个 FFmpeg 源码构建库指向 FFmpeg 文本，`INDEX.txt` 精确覆盖，fail-closed）；在**干净、
+无网络、无系统 FFmpeg** 的 `ubuntu:24.04` 容器中跑 AppRun 无头导出（stdout 0 B）、强制重编码
+（`libopenh264`）与包内 ffprobe；AppImage 以 `--appimage-extract-and-run`/`APPIMAGE_EXTRACT_AND_RUN=1`
+导出 exit 0/stdout 0（验证步骤见 `docs/evidence/p2/linux-polish16/REPORT.md`）；记录 glibc 基线
+（当前 2.39，arm64）。**未验证**：AppImage FUSE 直接运行（容器无 `/dev/fuse`）、真实桌面双击、
+x86_64、其它发行版/旧 glibc、实体机与 Wayland 桌面。
 
 ### 3.3 Windows：自包含 zip（草稿，未实机）
 
@@ -160,10 +168,17 @@ pwsh -File scripts/package-windows.ps1 -FfmpegDir C:\deps\ffmpeg-lgpl -Jobs 4
 
 - 每次重新构建都会产生新的哈希；发布前必须对**最终产物**计算 SHA-256（`shasum -a 256` /
   `sha256sum` / `Get-FileHash -Algorithm SHA256`）并写入发布说明与证据目录。
-- Wave 15 证据中的一次构建参考（不是可复用产物）：macOS DMG 25,138,687 B，SHA-256
-  `c73c4b10bca3183271871ffaa4bd58d1d38186fe60eb4be4444cae71a5fc210c`；Linux tar.gz
-  34,272,979 B，SHA-256 `f40bfa4e1aa5b8214bf1800fe0ef9350e7998a335e7b09b8cc68757b51ba3084`
-  （见 `docs/PLATFORM.md` §3.1/§3.2）。
+- **0.1.0 发布产物（2026-12-22，外盘 `dist/`，不入库）**：
+  - macOS `Editroom-0.1.0-macos-arm64.dmg`：25,151,708 B，SHA-256
+    `4ed63b8523a54d7e46d6747175f44c330fae1320fc94c6035b597afed8e08158`
+    （`/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/`；已签名、公证、装订）
+  - Linux `Editroom-0.1.0-aarch64.AppImage`：34,775,424 B，SHA-256
+    `c7d9ce0cfa7d8003a73e656afcfc6f19810536fbdec1d45ad24898c14a1fa0ee`；
+    `Editroom-0.1.0-linux-aarch64.tar.gz`：34,293,163 B，SHA-256
+    `a6f10bd0e524614c0c66b42d3e6b3afd9bb9041051440933bc16f2be6b97acac`
+    （`/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/`）
+  - Windows：**无已验证产物**（`package-windows.ps1` 从未在 Windows 实机运行；按 `WINDOWS-VALIDATION.md` 待实机）
+  - 历史 Wave 15 参考构建（非发布）：macOS DMG 25,138,687 B `c73c4b10…`；Linux tar.gz 34,272,979 B `f40bfa4e…`。
 - 产物内必须带：仓库根 `LICENSE`（MIT）、AppIcon 许可、FFmpeg LGPLv2.1/LICENSE/源码说明、
   OpenH264 BSD/源码说明；Linux 另带 23 个随包库的 `THIRD-PARTY-NOTICES.txt`，
   Windows 带 `FFmpeg-NOTICE.txt` 与 `AppIcon-LICENSE.txt`。
@@ -180,31 +195,34 @@ pwsh -File scripts/package-windows.ps1 -FfmpegDir C:\deps\ffmpeg-lgpl -Jobs 4
   Linux 23 个随包库许可全文与最终法务审核仍待发布前完成（issue 47、`docs/PLATFORM.md` §4）。
   不得为了绕开检查删除/放宽 `NOASSERTION` 统计或隐藏告警。
 
-## 5. 打 tag 与对外发布（Owner 确认）
+## 5. 打 tag 与对外发布（已执行，Owner 确认）
 
-以下动作**先停在这里，未获 Owner 明确授权前不执行**：
+Owner 于 2026-12-22 指示「打 tag 发版」，据此执行（记录 `docs/decisions.md` D-023）：
 
-1. Owner 确认目标版本号、CHANGELOG 条目与发布说明；
-2. 按 §2 在干净 `main` 重跑全部门禁并保存日志（10/10 exit 0）；
-3. 三平台产物、哈希、许可文本与实机验证清单齐备，未验证项在发布说明中如实列出；
-4. macOS 公证（需 Owner 逐次授权上传 Apple）完成并重新记录哈希（若发布范围包含 macOS）；
-5. Owner 确认打 tag 与对外发布方式后，再由 Leader 执行：
-   `git tag -a v<version> -m "<release title>"` 与相应推送/发布动作。
-   `origin` 目前只有本机 walgit 8081 的 `main` 推送常设授权（`AGENTS.md` §1）；
-   **打 tag、推 tag 与其他托管（GitHub/GitLab 等）对外发布均未授权**。
-6. 发布后把产物哈希、证据目录与发布说明位置记入 `docs/evidence/` 与 CHANGELOG。
+1. 版本号 `0.1.0`、CHANGELOG `## [0.1.0] - 2026-12-22` 与发布说明（本文件）经确认；
+2. 在干净 `main` 按 §2 重跑全部门禁并保存日志（`docs/evidence/gates/`，10/10 exit 0）；
+3. 发布产物与哈希见 §4（macOS 已公证；Linux AppImage + tar.gz + 许可全文）；
+4. 执行：`git tag -a v0.1.0 -m "editroom-rs v0.1.0"` 并 `git push origin v0.1.0`
+   （`origin` 只是本机 walgit 8081 实例）；**GitHub/GitLab 等其它托管未授权、未推送**；
+5. 发布说明即 `CHANGELOG.md` 0.1.0 节与本文件；未验证项（Windows 实机、无 Homebrew 实体
+   Mac/其它架构/旧系统、Linux FUSE 直接运行/实体机/Wayland、OpenH264 专利与最终法务审核）
+   在 CHANGELOG、PLATFORM §4 与 issue 47 如实保留；
+6. 未上传任何应用商店/公开分发站点；未提供 Windows 已验证产物。
 
-## 6. 发布前检查清单（当前状态，2026-12-22）
+## 6. 发布前检查清单（状态，2026-12-22 发布后）
 
-- [x] `CHANGELOG.md` 写入 `## [0.1.0] - 2026-12-22`（注明未公开发布）与已知限制
-- [x] `docs/RELEASE.md`、`README.md` 安装/运行说明更新
+- [x] `CHANGELOG.md` `## [0.1.0] - 2026-12-22` 标 Released（tag `v0.1.0`）与已知限制
+- [x] `docs/RELEASE.md`、`README.md` 安装/运行说明更新（macOS 已公证、Linux AppImage 已产出）
 - [x] `docs/THIRD-PARTY-RUST.md` 生成，`scripts/gen-third-party-notices.py --check` rc 0
-- [ ] macOS 公证与 stapling（待 Owner 授权与钥匙串凭据；另一路推进）
-- [ ] macOS 在从未安装 Homebrew 的实体 Mac / x86_64 / 低版本系统验证
-- [ ] Linux AppImage 产出与 FUSE 运行验证（另一路/待固定版本 `appimagetool`）
+- [x] macOS 公证与 stapling（`team/notarize16`，两次 Accepted，`spctl` Notarized Developer ID）
+- [ ] macOS 在从未安装 Homebrew 的实体 Mac / x86_64 / 低版本系统 / quarantine 断网双击验证
+- [x] Linux AppImage 产出（SHA 锁定的 appimagetool）与干净容器 `--appimage-extract-and-run` 验证
+- [ ] Linux AppImage FUSE 直接运行 / 真实桌面双击
 - [ ] Linux 实体机（无 FFmpeg）/ 其它发行版 / x86_64 / 旧 glibc / Wayland 真实桌面验证
-- [ ] Windows 全量实机验证（按 `docs/WINDOWS-VALIDATION.md`，当前从未运行）
-- [ ] 三平台第三方许可全文与法务审核（含 OpenH264 专利条款、Linux 23 库全文）
-- [ ] `scripts/gates.sh` 在最终干净 `main` 上重跑 10/10 exit 0，并单独执行
+- [ ] Windows 全量实机验证（按 `docs/WINDOWS-VALIDATION.md`，当前从未运行；本次无 Windows 产物）
+- [x] 三平台第三方许可文本打包（macOS 随包；Linux 9 文件 + 23 库 copyright/INDEX；Windows 脚本已就绪）
+- [ ] OpenH264 专利条款与最终法务审核
+- [x] `scripts/gates.sh` 在最终干净 `main` 上重跑 10/10 exit 0，并单独执行
   `python3 scripts/gen-third-party-notices.py --check` rc 0
-- [ ] Owner 确认版本号 / CHANGELOG / 发布说明，并授权打 tag 与对外发布
+- [x] Owner 确认版本号 / CHANGELOG / 发布说明，并授权打 tag（`v0.1.0` 推至本机 walgit `origin`；
+  其它托管/商店未授权未发布）
