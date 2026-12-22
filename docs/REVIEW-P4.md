@@ -366,3 +366,27 @@ Owner 要求用户无感知的三平台产品包（macOS/Linux/Windows 自包含
 
 ### 最终状态
 - main `90e6860` 干净树门禁 10/10，1493 passed / 0 failed / 10 ignored；三平台包与未验证/发布前事项见 issue 45–47。macOS 公证（上传 Apple）待 Owner 确认；Windows 实机与其它发布前合规项待环境/人工。
+
+## 追加：Wave 16 — macOS 公证、发布文档/第三方声明、Linux AppImage 与随包版权全文（2026-12-22）
+
+Owner 指示「继续推进」后三路并行（notarize16 / release-docs16 / linux-polish16），各自独立评审、P1/P2 修复后 ACCEPT；最终干净 main `c7dc6e2` 门禁 10/10（1493 passed / 0 failed / 10 ignored）。
+
+### `team/notarize16`（macOS 公证；分支 HEAD `3b4b162`，合并 `c74a961`）— ACCEPT WITH CHANGES → ACCEPT
+- 新增 `scripts/notarize-macos.sh`（显式调用才上传；凭据三文件或 `NOTARY_*_FILE`、可选 `--keychain-profile`；日志脱敏；`--preflight`/`--selftest`；流程：签 DMG → 提交 1 → staple DMG+app → 用 stapled app 重建签名 DMG → 提交 2 → staple 最终 DMG → validate/spctl/codesign/hdiutil）；修复 umask 导致 DMG 内 app 权限 700/600 → 755/644。`package-macos.sh` 默认流程不变。
+- 结果：提交 `37c8196e…`、`3b46418d…` 均 **Accepted**（本轮 8 次全部 Accepted）；`stapler validate` app/DMG rc 0；`spctl -t exec Editroom.app` **accepted, Notarized Developer ID**；DMG `spctl -t open` accepted；`codesign --verify --deep --strict`/`hdiutil verify` rc 0；DMG 拷出 app 隔离导出 rc 0 stdout 0。最终 DMG 25,151,708 B sha `4ed63b85…8158`（外盘 `notarize16-fddc15bc/dist/`）。
+- 评审 P2 修复 `3b4b162`：REPORT 权限文件名/失败行为措辞、记录 notarytool argv 对同用户 `ps` 可见的残余风险（可选 keychain profile 路线）、PLATFORM/FULL-PARITY 历史「未公证」表述与当前状态同步。D-022、issue 45/47。
+- 未验证：第二台干净 Mac 的 quarantine 断网双击、macOS 13 真机、x86_64、最终 app 真窗口 GUI 重拍（代码未变）、票据绑定构建字节。
+
+### `team/release-docs16`（发布文档；分支 HEAD `dd4d520`，合并 `730873c`）— ACCEPT WITH CHANGES → ACCEPT
+- `CHANGELOG.md`（0.1.0，注明未公开发布，功能域摘要与已知限制）、`docs/RELEASE.md`（版本/gates/三平台打包/哈希/许可/Owner 确认 tag 发布清单）、README 用户安装/运行与「功能对照见 FULL-PARITY（含降级/未移植）」措辞。
+- `scripts/gen-third-party-notices.py`（stdlib 离线、`cargo metadata --locked --offline`、确定性、`--check` 漂移检测、`license_file` 相对化 + 本地路径前缀拒绝）+ `docs/THIRD-PARTY-RUST.md`：728 个 crates.io 第三方包、0 NOASSERTION、Source 列；含 MPL/LGPL/GPL-option 条款包列出。
+- 评审 P1/P2 修复 `dd4d520`：README 删除不可直接运行的 `usr/bin/editroom-app` 指引、RELEASE Linux 哈希来源/版本重生成/`demo-media` 措辞、CHANGELOG MCP 345、生成脚本路径消毒/Source 列。
+
+### `team/linux-polish16`（Linux AppImage + 版权全文；分支 HEAD `2f7e905`，合并 `c7dc6e2`）— ACCEPT WITH CHANGES → ACCEPT
+- `package-linux.sh`：可选 AppImage 输出（固定 AppImageKit `continuous` asset + 写死 sha256 `a48972e5…574d`；指定/找到工具时 `APPIMAGETOOL_SHA256` 必需，未设/非 hex/不匹配/工具失败/ELF/大小/sha 异常均 fail-closed 并删半成品）；release-12 因 runtime 需未版本化 `libz.so` 被弃用并有失败日志；AppDir 增加 `third-party/`（23 个随包库 = 15 个 Ubuntu 包 copyright 全文 + 7 个 FFmpeg 库指向既有许可，fail-closed dpkg 映射 + INDEX 精确覆盖）。
+- 产物：AppImage 34,775,424 B sha `c7d9ce0c…a1fa0ee`；tar.gz 34,293,163 B sha `a6f10bd0…97acac`（81 条，42 条许可相关）。干净无网络 ubuntu:24.04 容器：`--appimage-extract-and-run` 与 `APPIMAGE_EXTRACT_AND_RUN=1` 导出 exit 0/stdout 0，解包 AppRun exit 0，许可完整；FUSE 直接运行未验证（容器无 `/dev/fuse`）。
+- 评审 P2 修复 `2f7e905`：PLATFORM 状态矩阵更新、SHA 必需校验（假工具 11 条负向测试）、空值守卫、verify rc 落盘/权限、release12 命令+exit 127 日志、shellcheck 清零；合 main `c74a961` 解 PLATFORM/issue 47 冲突（保留 macOS 已公证 + 文档 + Linux AppImage/许可全部完成项）。
+- 未验证：FUSE 直接运行/真实桌面双击、极简系统 `libz.so.1`、实体机/其它发行版/x86_64/Wayland、Linux 全量 workspace 门禁、OpenH264 专利与法务审核。
+
+### 最终状态
+- 干净 main `c7dc6e2`：10/10 exit 0，1493 passed / 0 failed / 10 ignored；issue 47 剩余：实体干净机/架构验证（macOS 无 Homebrew 实体机/13/x86_64；Linux 实体机/x86_64/Wayland/FUSE；Windows 全量实机）、OpenH264 专利与最终法务审核、正式发布动作（版本确认/tag/对外发布，Owner 确认）。

@@ -272,3 +272,10 @@
 - [x] **门禁 flake 根治**（`team/captions-wait15`，合并 `81533f4`）：captions offline-recovery 测试改为 10 s 时间界等待并断言 job 结束（注入延迟复现/300 次压测/门禁全绿）
 - [x] **macOS 公证与装订**（`team/notarize16`，2026-12-22，Owner 授权；`docs/evidence/p2/notarize16/`）：`scripts/notarize-macos.sh` 显式调用才上传；两次 notarytool 提交均 Accepted（`37c8196e-1818-4422-b167-3540d6806a91`、`3b46418d-82db-47aa-87b1-cf1173f90e66`）；签名 DMG 与 stapled app 均为 `source=Notarized Developer ID`，最终 DMG 25,151,708 B / SHA-256 `4ed63b8523a54d7e46d6747175f44c330fae1320fc94c6035b597afed8e08158`；从 DMG 拷出的 app 隔离 `env -i` 导出通过
 - [ ] 发布前剩余（issue 47）：macOS 第二台干净 Mac 带 quarantine 断网双击实测、从未装 Homebrew 的实体机/x86_64/旧系统；Linux 实体机/其它发行版/x86_64/AppImage/Wayland 桌面；Windows 全量实机验证；第三方许可全文与法务审核；版本/CHANGELOG/正式发布动作（Owner 确认）
+
+## 24. Wave 16 — macOS 公证、发布文档、Linux AppImage 与随包版权（2026-12-22）
+
+- [x] **macOS 公证**（`team/notarize16`，合并 `c74a961`）：DMG 与 app 两次 Accepted、staple + `spctl` Notarized Developer ID、`scripts/notarize-macos.sh`（显式调用、日志脱敏）、最终 DMG 25,151,708 B sha `4ed63b85…8158`
+- [x] **发布文档与第三方 Rust 声明**（`team/release-docs16`，合并 `730873c`）：`CHANGELOG.md`、`docs/RELEASE.md`、README 安装/运行、`scripts/gen-third-party-notices.py` + `docs/THIRD-PARTY-RUST.md`（728 包 0 NOASSERTION）
+- [x] **Linux AppImage + 版权全文**（`team/linux-polish16`，合并 `c7dc6e2`）：AppImage 34,775,424 B sha `c7d9ce0c…a1fa0ee`（SHA 锁定的 appimagetool）、tar 34,293,163 B sha `a6f10bd0…97acac`、23 库完整 copyright/INDEX；干净容器 extract-and-run 验证
+- [ ] 仍待（issue 47）：macOS 无 Homebrew 实体机/macOS 13/x86_64/quarantine 断网双击；Linux FUSE 直接运行/实体机/x86_64/其它发行版/Wayland；Windows 全量实机（`docs/WINDOWS-VALIDATION.md`）；OpenH264 专利与最终法务审核；正式发布动作（版本确认/tag/对外发布，Owner 确认）
