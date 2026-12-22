@@ -1,14 +1,14 @@
-gates @ 2026-12-22 18:26:02 +0800 · HEAD a2a96fb · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+gates @ 2026-12-22 19:12:52 +0800 · HEAD db6335c · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896
-build            exit=0  371s  cargo build --workspace -j 3
-test             exit=0  192s  cargo test --workspace -j 3
-clippy           exit=0   60s  cargo clippy --workspace --all-targets -j 3 -- -D warnings
+build            exit=0    1s  cargo build --workspace -j 3
+test             exit=0   76s  cargo test --workspace -j 3
+clippy           exit=0    1s  cargo clippy --workspace --all-targets -j 3 -- -D warnings
 fmt              exit=0    1s  cargo fmt --all -- --check
-build-evidence   exit=0   25s  cargo build -p editroom-app --features evidence -j 3
-clippy-evidence  exit=0    5s  cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings
-api-snapshot     exit=0    0s  scripts/api-snapshot.sh --check
-dup-ledger       exit=0    1s  python3 scripts/dup-ledger.py --check
+build-evidence   exit=0    0s  cargo build -p editroom-app --features evidence -j 3
+clippy-evidence  exit=0    0s  cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings
+api-snapshot     exit=0    1s  scripts/api-snapshot.sh --check
+dup-ledger       exit=0    0s  python3 scripts/dup-ledger.py --check
 dup-selftest     exit=0    0s  python3 scripts/dup-ledger.py --selftest
-smoke            exit=0    7s  scripts/smoke.sh
+smoke            exit=0    5s  scripts/smoke.sh
 summary: build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0
 GATES GREEN

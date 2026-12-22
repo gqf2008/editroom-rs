@@ -181,7 +181,7 @@ env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=<临时目录> TMPDIR=<临时目�
 
 ## 7. 最终门禁
 
-命令（HEAD `a2a96fb`，临时 `.media` 符号链接指向既有 `gen-test-media.sh` 夹具，跑完删除）：
+评审修复后的最终命令（HEAD `db6335c`，临时 `.media` 符号链接指向既有 `gen-test-media.sh` 夹具，跑完删除）：
 
 ```bash
 CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/release-macos15/gates scripts/gates.sh
@@ -189,22 +189,22 @@ CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/release-macos15/gates scripts/gates.sh
 
 | 门禁 | exit | 耗时 |
 | --- | ---: | ---: |
-| build | 0 | 371 s |
-| test | 0 | 192 s |
-| clippy | 0 | 60 s |
+| build | 0 | 1 s |
+| test | 0 | 76 s |
+| clippy | 0 | 1 s |
 | fmt | 0 | 1 s |
-| build-evidence | 0 | 25 s |
-| clippy-evidence | 0 | 5 s |
-| api-snapshot | 0 | 0 s |
-| dup-ledger | 0 | 1 s |
+| build-evidence | 0 | 0 s |
+| clippy-evidence | 0 | 0 s |
+| api-snapshot | 0 | 1 s |
+| dup-ledger | 0 | 0 s |
 | dup-selftest | 0 | 0 s |
-| smoke | 0 | 7 s |
+| smoke | 0 | 5 s |
 
 `gates/summary.txt` 结尾为 `summary: build=0 test=0 … smoke=0` 与 **GATES GREEN**。
 `gates/test.log` 共 78 个 ok suite，**1493 passed / 0 failed**。
 `gates/smoke.log`：`captured 2940x1846 px, 202094 colours` → `SMOKE OK: window rendered a non-blank frame`。
-临时 `.media` 符号链接已删除。`gates.sh` 启动时 HEAD 为 `a2a96fb`、uncommitted files 0；
-本报告和 `codesign-nested-runtime.txt` 是门禁运行后整理的非代码证据。
+临时 `.media` 符号链接已删除。`gates.sh` 启动时 HEAD 为 `db6335c`、uncommitted files 0；
+本报告的门禁表和最终门禁日志提交属于门禁运行后的非代码证据整理。
 
 
 ## 8. 未验证项与剩余风险
