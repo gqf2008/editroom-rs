@@ -1,0 +1,53 @@
+date: 2026-12-22 12:08:02 +0800
+lock: unlocked
+binary: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app sha256 0037b01c9b5010b36ee011751881837908e871a1991ecef328e6bd9b8c8a494d
+== items 1-4: track header M / S / eye / lock ==
+launch tag=w6h pid=18074 win=81480 geom=135,95 1200x801
+PASS 1 track header M (A1 muted) [attempt 1]
+PASS 2 track header S (A2 solo) [attempt 1]
+PASS 3 track header eye (V1 hidden) [attempt 1]
+PASS 4 track header lock (V2 locked) [attempt 1]
+stopped tag=w6h exit=143
+== item 5: gain pill drag +20 px -> gainDB 3.0 ==
+launch tag=w6g pid=18284 win=81493 geom=135,95 1200x801
+stopped tag=w6g exit=143
+PASS 5 gain pill drag +20px -> gainDB 3.0 [attempt 1]
+== items 6-7: inspector Exposure slider + Shadows colour wheel ==
+launch tag=w6i pid=18463 win=81504 geom=135,95 1200x801
+stopped tag=w6i exit=143
+PASS 6 inspector Exposure slider commits (exposure=0.9397590361445785) [attempt 1]
+PASS 7 inspector Shadows wheel commits (|shadows.y|=0.774193525314331) [attempt 1]
+== item 8: fade handle drag +30 px -> snapFrame fadeIn 35/30 ==
+launch tag=w6f pid=18659 win=81515 geom=135,95 1200x801
+stopped tag=w6f exit=143
+PASS 8 fade handle drag +30px -> snapFrame fadeIn 1.1666666666666667 [attempt 1]
+== item 9: gain line drag +15 px down -> gainDB -26.9 ==
+launch tag=w6l pid=18770 win=81526 geom=135,95 1200x801
+stopped tag=w6l exit=143
+PASS 9 gain line drag +15px -> gainDB -26.9 [attempt 1]
+== item 10: marker flag click (panel) + drag by name to 2.0 s ==
+launch tag=w6m pid=18882 win=81537 geom=135,95 1200x801
+stopped tag=w6m exit=143
+PASS 10a marker flag click opens panel + seeks (inspector diff=11.152) [attempt 1]
+PASS 10b marker drag by name -> time 2.0 [attempt 1]
+== items 11-13: vertical / horizontal splitter drags + no sticky after release ==
+launch tag=w6s pid=19022 win=81550 geom=135,95 1200x801
+stopped tag=w6s exit=143
+PASS 11 vertical splitter drag +40 => boundary 252 -> 292 [attempt 1]
+PASS 12 horizontal splitter drag -30 => clip top 597 -> 567 [attempt 1]
+PASS 13 no sticky splitter after release => clip top stays 567
+== item 14: + Video zone adds a video track ==
+launch tag=w6v pid=19171 win=81561 geom=135,95 1200x801
+stopped tag=w6v exit=143
+PASS 14 + Video zone adds a video track (2 -> 3) [attempt 1]
+== item 15: + Audio zone adds an audio track ==
+launch tag=w6a pid=19308 win=81572 geom=135,95 1200x801
+stopped tag=w6a exit=143
+PASS 15 + Audio zone adds an audio track (2 -> 3) [attempt 1]
+== items 16-17: export Vertical crop window drag +40 px, no sticky after release ==
+launch tag=w6e pid=19461 win=81583 geom=135,95 1200x801
+crop frame borders x0=255 x1=368 center=311 (attempt 1)
+stopped tag=w6e exit=143
+PASS 16 export crop window drag +40 => borders [255 368] -> [295 408] [attempt 1]
+PASS 17 export crop drag ends on release => borders [295 408]
+== w6 verify complete: PASS=18 FAIL=0 lock=unlocked 12:09:30 ==

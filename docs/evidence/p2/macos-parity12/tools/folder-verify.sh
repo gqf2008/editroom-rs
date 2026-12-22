@@ -29,9 +29,19 @@ fail() { FAIL_N=$((FAIL_N+1)); say "FAIL $*"; }
 jq1() { qp "$ROOM" "$1"; }
 names() { jq1 "sorted([a['name'] for a in d['assets']])"; }
 reset_broll() { rm -rf "$BROLL"; mkdir -p "$FIX"; cp -R "$ORIG" "$BROLL"; }
-act_sync() { # hide + unhide triggers window deactivation/activation -> syncFolders
-  "$T/bin/appctl" hide "$APP_PID" >/dev/null 2>&1; sleep 0.4
-  "$T/bin/appctl" unhide "$APP_PID" >/dev/null 2>&1; sleep 2.2
+act_sync() { # switch focus to another app then bring ours back frontmost:
+  # window deactivation/activation fires observe_window_activation ->
+  # on_window_activated_core -> backend.sync_folders(). (appctl hide/unhide
+  # does not actually take frontmost in this session; probe-activate.sh.)
+  local other
+  other=$(pgrep -x tty7-app | head -1)
+  [ -z "$other" ] && other=$(pgrep -x Feishu | head -1)
+  if [ -n "$other" ]; then
+    osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $other) to true" >/dev/null 2>&1
+    sleep 0.5
+  fi
+  raise_app || return 1
+  sleep 2.5
 }
 launch_room() { # launch_room <tag> <room-src>
   ROOM="$T/runs/$1.room"; cp "$2" "$ROOM"
@@ -79,6 +89,13 @@ if launch_room f2 "$NOBM"; then
   act_sync
   shot f2-02-missing-banner
   save
+  ld=$(python3 "$PIX" ldiff "$SHOTS/f2-01-inside.png" "$SHOTS/f2-02-missing-banner.png")
+  say "library panel diff after missing sync: $ld"
+  if python3 -c "import sys; sys.exit(0 if $ld > 1.0 else 1)"; then
+    pass "F2 activation sync shows the missing banner (library diff=$ld)"
+  else
+    fail "F2 activation sync shows the missing banner (library diff=$ld)"
+  fi
   fp=$(jq1 "d['folders'][0]['path']")
   say "folder path after missing sync: $fp"
   case "$fp" in *"/fixture/B-roll") pass "F2 sync kept the missing folder path";; *) fail "F2 sync kept the missing folder path => $fp";; esac

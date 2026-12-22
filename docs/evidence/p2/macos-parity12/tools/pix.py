@@ -47,6 +47,17 @@ def pdiff(a, b):
     return tot / n
 
 
+def ldiff(a, b):
+    ia, ib = load(a), load(b)
+    tot = n = 0
+    for y in range(90, 330, 2):
+        for x in range(0, 252, 2):
+            ca, cb = ia.getpixel((x, y)), ib.getpixel((x, y))
+            tot += sum(abs(ca[i] - cb[i]) for i in range(3))
+            n += 3
+    return tot / n
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "vboundary":
@@ -57,3 +68,5 @@ if __name__ == "__main__":
         print(" ".join(str(c) for c in cropborders(sys.argv[2])))
     elif cmd == "pdiff":
         print(round(pdiff(sys.argv[2], sys.argv[3]), 3))
+    elif cmd == "ldiff":
+        print(round(ldiff(sys.argv[2], sys.argv[3]), 3))
