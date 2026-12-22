@@ -40,8 +40,10 @@
 #      built here if missing);
 #   3. make sure LGPL-only FFmpeg 8.1.4 is installed in the container at
 #      /opt/ffmpeg (shared libs, --disable-gpl --disable-nonfree --disable-version3,
-#      tarball SHA-256 checked); the product links only these. A second,
-#      TEST-ONLY CLI is built into /opt/ffmpeg-test and symlinked as
+#      tarball SHA-256 checked); the product links only these. The distributable
+#      LGPL CLI with --enable-libopenh264 is built into /opt/ffmpeg-cli (step 3a;
+#      its license texts go to share/licenses/ffmpeg for package-linux.sh). A
+#      separate TEST-ONLY CLI is built into /opt/ffmpeg-test and symlinked as
 #      /usr/local/bin/ffmpeg (+ffprobe), which locate_ffmpeg() finds before
 #      /usr/bin: it has libopenh264 (BSD — the export planner's non-Apple
 #      encoder), plus libx264/libx265 for fixture generation only (the planner
@@ -284,10 +286,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libfontconfig1-dev libfreetype6-dev libasound2-dev \
       libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libwayland-cursor0 libwayland-egl1 \
       xvfb xauth fonts-dejavu-core fonts-liberation \
-      ffmpeg libopenh264-dev libx264-dev libx265-dev libvpx-dev libopus-dev python3-pil fonts-noto-cjk \
+      ffmpeg libopenh264-dev libx264-dev libx265-dev libvpx-dev libopus-dev python3-pil fonts-noto-cjk patchelf \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -u 501 -s /bin/bash builder \
-    && mkdir -p /opt/ffmpeg && chown builder:builder /opt/ffmpeg
+    && mkdir -p /opt/ffmpeg /opt/ffmpeg-cli && chown builder:builder /opt/ffmpeg /opt/ffmpeg-cli
 USER builder
 WORKDIR /home/builder
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
@@ -351,6 +353,41 @@ if ! docker exec "$container" grep -q '^/opt/ffmpeg/lib$' /etc/ld.so.conf.d/opt-
   fi
 fi
 
+# 3a. Distributable LGPL ffmpeg/ffprobe CLI for package-linux.sh. Same pinned
+#     source as /opt/ffmpeg, but with libopenh264 (BSD) so Linux H.264
+#     re-encoding works; GPL/nonfree/version3 remain disabled. The package
+#     script copies these two license texts into AppDir and refuses to package
+#     if they are absent.
+if ! docker exec "$container" test -f /opt/ffmpeg-cli/lib/pkgconfig/libavutil.pc; then
+  say "linux-colima: building distributable LGPL FFmpeg $ffmpeg_version CLI in $container"
+  docker exec -u root "$container" sh -c \
+    'mkdir -p /opt/ffmpeg-cli && chown builder:builder /opt/ffmpeg-cli'
+  docker exec "$container" bash -c "
+    set -e
+    cd /opt/ffmpeg/src
+    printf '%s  %s\\n' '$ffmpeg_sha256' 'ffmpeg-$ffmpeg_version.tar.xz' | sha256sum -c -
+    cd /tmp
+    tar xf /opt/ffmpeg/src/ffmpeg-$ffmpeg_version.tar.xz
+    cd ffmpeg-$ffmpeg_version
+    ./configure --prefix=/opt/ffmpeg-cli \\
+      --disable-gpl --disable-nonfree --disable-version3 \\
+      --disable-static --enable-shared \\
+      --disable-doc --disable-htmlpages --disable-manpages --disable-podpages --disable-txtpages \\
+      --enable-ffmpeg --enable-ffprobe --enable-libopenh264 \\
+      --extra-ldflags='-Wl,-rpath,/opt/ffmpeg-cli/lib'
+    make -j$jobs
+    make install
+    mkdir -p /opt/ffmpeg-cli/share/licenses/ffmpeg
+    cp COPYING.LGPLv2.1 LICENSE.md /opt/ffmpeg-cli/share/licenses/ffmpeg/
+    cd / && rm -rf /tmp/ffmpeg-$ffmpeg_version
+  " > "$LINUX_DIR/logs/ffmpeg-cli-build.log" 2>&1
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    say "linux-colima: distributable LGPL FFmpeg CLI build failed (exit $status; see $LINUX_DIR/logs/ffmpeg-cli-build.log)"
+    exit "$status"
+  fi
+fi
+
 # 3b. Test-only ffmpeg CLI, symlinked as /usr/local/bin/ffmpeg (+ffprobe) because
 #     editroom-export's locate_ffmpeg() checks /usr/local/bin before /usr/bin.
 #     It carries libopenh264 (BSD; the only non-VideoToolbox encoder the export
@@ -407,14 +444,15 @@ fi
 
 # 3d. Capture tools for the Linux smoke path (scripts/lib/x11-capture.sh:
 #     ImageMagick `import` for the root-window grab, `xwininfo` to wait for
-#     the window; an ffmpeg CLI for the blankness measure is already there).
-if ! docker exec "$container" sh -c 'command -v import > /dev/null && command -v xwininfo > /dev/null' 2> /dev/null; then
-  say "linux-colima: installing imagemagick + x11-utils in $container"
+#     the window; an ffmpeg CLI for the blankness measure is already there)
+#     and patchelf for package-linux.sh's packaged RUNPATH rewrite.
+if ! docker exec "$container" sh -c 'command -v import > /dev/null && command -v xwininfo > /dev/null && command -v patchelf > /dev/null' 2> /dev/null; then
+  say "linux-colima: installing imagemagick + x11-utils + patchelf in $container"
   docker exec -u root "$container" sh -c \
-    "apt-get update > '$LINUX_DIR/logs/apt-capture-tools.log' 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends imagemagick x11-utils >> '$LINUX_DIR/logs/apt-capture-tools.log' 2>&1"
+    "apt-get update > '$LINUX_DIR/logs/apt-capture-tools.log' 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends imagemagick x11-utils patchelf >> '$LINUX_DIR/logs/apt-capture-tools.log' 2>&1"
   status=$?
   if [ "$status" -ne 0 ]; then
-    say "linux-colima: apt-get install of imagemagick/x11-utils failed (exit $status; see $LINUX_DIR/logs/apt-capture-tools.log)"
+    say "linux-colima: apt-get install of imagemagick/x11-utils/patchelf failed (exit $status; see $LINUX_DIR/logs/apt-capture-tools.log)"
     exit "$status"
   fi
 fi
