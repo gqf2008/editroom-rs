@@ -1,0 +1,63 @@
+appdir=/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir
+329M	/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir
+/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz bytes=79866622
+/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/usr/bin/editroom-app bytes=314366120
+/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/usr/bin/ffmpeg bytes=461032
+/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/usr/bin/ffprobe bytes=264400
+93b30b2dbb61b6928fab72e9899ddd47f6b78600382d8d2ce6d04e8b8daa64d1  /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz
+bundled_regular_libraries=23
+forbidden_codec_manifest_rows=0
+== OpenH264 manifest ==
+libopenh264.so.7	/lib/aarch64-linux-gnu/libopenh264.so.7	ffmpeg
+== desktop ==
+[Desktop Entry]
+Type=Application
+Name=Editroom
+Comment=Cross-platform video editor (editroom-rs)
+Exec=editroom-app
+Icon=editroom-app
+Categories=AudioVideo;Video;
+Terminal=false
+== AppRun ==
+#!/bin/sh
+here="$(dirname "$(readlink -f "$0")")"
+LD_LIBRARY_PATH="$here/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH
+exec "$here/usr/bin/editroom-app" "$@"
+== icons ==
+7dbd4a56044970fb159b13f99065d4ab68df98374a0a33c34838a78eec55165f  /Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-app/assets/app-icon/AppIcon.appiconset/icon_256x256@1x.png
+7dbd4a56044970fb159b13f99065d4ab68df98374a0a33c34838a78eec55165f  /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/editroom-app.png
+7dbd4a56044970fb159b13f99065d4ab68df98374a0a33c34838a78eec55165f  /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/usr/share/icons/hicolor/256x256/apps/editroom-app.png
+/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-app/assets/app-icon/AppIcon.appiconset/icon_256x256@1x.png PNG 256x256 256x256+0+0 8-bit sRGB 70369B 0.000u 0:00.001
+/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/editroom-app.png PNG 256x256 256x256+0+0 8-bit sRGB 70369B 0.000u 0:00.000
+/Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppDir/usr/share/icons/hicolor/256x256/apps/editroom-app.png PNG 256x256 256x256+0+0 8-bit sRGB 70369B 0.000u 0:00.003
+== packaged ffmpeg buildconf ==
+
+  configuration:
+    --prefix=/opt/ffmpeg-cli
+    --disable-gpl
+    --disable-nonfree
+    --disable-version3
+    --disable-static
+    --enable-shared
+    --disable-doc
+    --disable-htmlpages
+    --disable-manpages
+    --disable-podpages
+    --disable-txtpages
+    --enable-ffmpeg
+    --enable-ffprobe
+    --enable-libopenh264
+    --extra-ldflags='-Wl,-rpath,/opt/ffmpeg-cli/lib'
+
+Exiting with exit code 0
+== selected encoders ==
+ V....D libopenh264          OpenH264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)
+== exported fixture ==
+codec_name=h264
+width=320
+height=180
+duration=2.000000
+duration=2.000000
+size=65197
+export_stdout_bytes=0

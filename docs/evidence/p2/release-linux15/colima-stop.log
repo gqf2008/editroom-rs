@@ -1,0 +1,20 @@
+time="2026-12-22T19:11:18+08:00" level=info msg="stopping colima"
+time="2026-12-22T19:11:18+08:00" level=info msg="stopping ..." context=docker
+bash: line 1: cd: /Volumes/DataExt/GitHub/editroom-rs: No such file or directory
+Stopping 'docker.service', but its triggering units are still active:
+docker.socket
+colima
+time="2026-12-22T19:11:29+08:00" level=info msg="stopping ..." context=vm
+time="2026-12-22T19:11:31+08:00" level=info msg="Sending SIGINT to hostagent process 26899"
+time="2026-12-22T19:11:31+08:00" level=info msg="Waiting for the host agent and the driver processes to shut down"
+time="2026-12-22T19:11:31+08:00" level=info msg="[hostagent] Received SIGINT, shutting down the host agent"
+time="2026-12-22T19:11:31+08:00" level=info msg="[hostagent] Shutting down the host agent"
+time="2026-12-22T19:11:31+08:00" level=info msg="[hostagent] Stopping forwarding \"/var/run/docker.sock\" (guest) to \"/Volumes/DataExt/tmp/colima-editroom-release15/default/docker.sock\" (host)"
+time="2026-12-22T19:11:31+08:00" level=info msg="[hostagent] Stopping forwarding \"/var/run/containerd/containerd.sock\" (guest) to \"/Volumes/DataExt/tmp/colima-editroom-release15/default/containerd.sock\" (host)"
+time="2026-12-22T19:11:31+08:00" level=info msg="[hostagent] Stopping forwarding \"/var/run/docker.sock\" (guest) to \"/Volumes/DataExt/tmp/colima-editroom-release15/docker.sock\" (host)"
+time="2026-12-22T19:11:31+08:00" level=info msg="[hostagent] Unmounting disk \"colima\""
+time="2026-12-22T19:11:31+08:00" level=info msg="[hostagent] Shutting down VZ"
+time="2026-12-22T19:11:32+08:00" level=info msg="[hostagent] [VZ] - vm state change: stopped"
+time="2026-12-22T19:11:32+08:00" level=info msg="Waiting for the instance to shut down"
+time="2026-12-22T19:11:33+08:00" level=info msg="The instance colima has shut down"
+time="2026-12-22T19:11:33+08:00" level=info msg=done

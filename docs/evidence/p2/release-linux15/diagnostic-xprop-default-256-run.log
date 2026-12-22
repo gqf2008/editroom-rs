@@ -1,0 +1,10 @@
+xvfb window/icon capture rc=0
+source=/Volumes/DataExt/tmp/editroom-release-linux15/vm/src/crates/editroom-app/assets/app-icon/AppIcon.appiconset/icon_256x256@1x.png
+source_dimensions=256x256
+xprop_cardinals=0
+xprop_dimensions=?x?
+expected_cardinals=65538
+pixel_argb_exact_match=False
+mismatch_count=65538
+first_mismatches=[]
+window YMAX=227 YAVG=59.3034

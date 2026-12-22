@@ -9,7 +9,7 @@
 | 平台 | 构建 | 测试 | clippy / fmt | 开窗 / 冒烟 | 打包 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- |
 | **macOS**（Apple M4，Darwin 27.2.0，Rust 1.100.0，FFmpeg 8.1） | ✅ 已验证 | ✅ 已验证 | ✅ 已验证 | ✅ `scripts/smoke.sh` 离屏渲染（P1 + P2 重跑） | ✅ `scripts/package-macos.sh` 本机跑通（ad-hoc DMG） | 基线平台 |
-| **Linux**（colima VM + Ubuntu 24.04 arm64 容器，Rust 1.100.0，自建 FFmpeg 8.1.4 LGPL，2026-12-19 Wave 4 续做） | ✅ 已验证（setup 见 §1.5/§1.6；`ldd` 无 x264/x265） | ✅ **1034 passed / 0 failed**（最终 HEAD `faf8d16` run4，完整 8 门禁全 0，1m19.5s；早前 `38a3a87` run2 为 1009 passed；virtiofs 大小写折叠卷上的 `paths_equal_is_case_sensitive_on_linux` 改为打印原因跳过，ext4 上仍 1 passed） | ✅ fmt / clippy / clippy-evidence | ✅ `scripts/smoke.sh` 在 Linux 走 X server 抓新出现的应用窗口 id（Xvfb 下 `YMAX=235 YAVG=64.1074`；不再抓根窗口）；Wayland：headless cage + grim 截图非空白（1280×720，`YMAX=235`），headless weston 无 `wl_seat` GPUI panic | ✅ `package-linux.sh`：AppDir + `Editroom-0.1.0-linux-aarch64.tar.gz`（`38a3a87` 轮 74,565,945 B；`faf8d16` 轮 74,607,580 B）+ LGPL ffmpeg CLI 捆绑（GPL 前缀 fail-closed 拒绝）+ 校验 + 校验（ldd 无缺失、AppRun 无头导出、Xvfb 窗口非空白）；AppImage 未产出（无 `appimagetool`） | 见 §1.6，证据 `docs/evidence/p2/wave4-platform/` |
+| **Linux**（colima VM + Ubuntu 24.04 arm64 容器，Rust 1.100.0，自建 FFmpeg 8.1.4 LGPL，2026-12-22 `release-linux15`） | ✅ 已验证（`ldd` 无缺失、无 GPL 库；release 构建通过） | ⚠ 上次全量 Linux 容器门禁 **1034 passed / 0 failed**（2026-12-19 Wave 4；本次 `release-linux15` 未重跑全量 Linux 测试；macOS 1493 passed / 0 failed） | ✅ fmt / clippy / clippy-evidence（同上历史轮；本次 macOS 10 项全 0） | ✅ `scripts/smoke.sh` X11 抓新窗口（YMAX=235）；Wayland headless cage 截图非空白；weston 无 `wl_seat` | ✅ `package-linux.sh`：`Editroom-0.1.0-linux-aarch64.tar.gz` **79,866,622 B**，23 个库含 OpenH264；干净无 FFmpeg Ubuntu 中 AppRun 导出/OpenH264 编码/包内 buildconf 全过；Xvfb 窗口非空白且 `_NET_WM_ICON` 256 px 全像素一致；AppImage 未产出（无工具） | 见 §3.2，证据 `docs/evidence/p2/release-linux15/`；历史 `wave4-platform/` |
 | **Linux**（Ubuntu 22.04 真机，Rust 1.100.0，FFmpeg CLI 4.4.2） | ❌ 缺系统开发库（`ffmpeg-sys-next` 找不到 `libavutil.pc`） | ❌ 同构建；`editroom-project` 58 个测试 ✅ | fmt ✅；clippy ❌（`alsa-sys` 找不到 `alsa.pc`） | ❌ 构建失败，未到 Xvfb | ⚠ 脚本在 172 上跑到 `cargo build` 失败（exit 101），未产出 AppDir | 环境阻塞，见 §1 |
 | **Windows**（`x86_64-pc-windows-msvc` / 交叉 `x86_64-pc-windows-gnu`） | ⚠ 仅配置/交叉 check（`cargo metadata`；`editroom-project`、`editroom-audio`、`editroom-settings` 的 windows-gnu `cargo check` ✅；另用临时交叉检查 crate 对改动的 `sysinfo.rs`/`util.rs`/`history.rs`/`ffmpeg.rs`/整个 `editroom-analysis` 做了 windows-gnu `cargo check` ✅；`editroom-app` 仍停缺 Windows FFmpeg 前缀；见 §2.4/§2.5） | ❌ 未验证（**未在 Windows 实机验证**） | ❌ 未验证 | ❌ 未验证 | ⚠ `package-windows.ps1`（已补拷 `ffmpeg.exe`/`ffprobe.exe` 与 GPL 守卫）仍未运行 | 见 §2（**全部未在 Windows 实机验证**） |
 
@@ -308,11 +308,30 @@ REQUIRE_APPIMAGE=1 scripts/package-linux.sh                   # 没有 appimaget
 `usr/bin/editroom-app`、`AppRun`（设置 `LD_LIBRARY_PATH=$here/usr/lib` 并 exec）、`editroom-app.desktop`、
 `editroom-app.png` 与 `usr/share/icons/hicolor/256x256/apps/editroom-app.png`（256×256，拷贝自
 `crates/editroom-app/assets/app-icon/AppIcon.appiconset/icon_256x256@1x.png`，不再是 python 占位图）、
-`usr/lib/`（`ldd` 找到的非系统前缀共享库，例如自定义 FFmpeg，连同 `ldd-<arch>.txt` 记录）→ `tar -czf` 成
-`Editroom-<ver>-linux-<arch>.tar.gz` → 若 `appimagetool` 在 PATH 或 `APPIMAGETOOL` 指定则
-`ARCH=<arch> appimagetool <AppDir> <AppImage>`；没有则打印获取与运行命令（不自动下载）。
+`usr/lib/`（对 AppRun 入口与 `usr/bin/ffmpeg`/`ffprobe` 分别跑 `ldd`：只有动态加载器、libc/libm/
+libpthread/libdl/librt、libgcc_s/libstdc++ 等脚本明确列出的基础系统库留在系统；其余共享库——包括系统前缀的
+`libopenh264.so.7`——全部收进 AppDir，并递归扫描新收库的依赖。FFmpeg 统一取通过 LGPL 守卫的 CLI 前缀，
+避免 App/CLI 两个前缀的同 soname 不同构建混用；`ldd-<arch>.txt`、`ldd-bundled-<arch>.txt` 与
+`bundled-libraries-<arch>.txt` 记录解析和来源）→ `tar -czf` 成 `Editroom-<ver>-linux-<arch>.tar.gz` →
+若 `appimagetool` 在 PATH 或 `APPIMAGETOOL` 指定则 `ARCH=<arch> appimagetool <AppDir> <AppImage>`；
+没有则打印获取与运行命令（不自动下载）。
 
-**状态（2026-12-19 Wave 4，`team/platform-parity4`，§1.6）**：在 colima 容器里**实际跑通**（rc 0）：
+**状态（2026-12-22 `team/release-linux15`，证据 `docs/evidence/p2/release-linux15/`）**：独立 colima + Ubuntu 24.04 arm64
+容器内 rc 0：`Editroom-0.1.0-linux-aarch64.tar.gz` **79,866,622 字节**，sha256
+`93b30b2dbb61b6928fab72e9899ddd47f6b78600382d8d2ce6d04e8b8daa64d1`，AppDir 329M；`usr/lib` 23 个库含
+`libopenh264.so.7`（Ubuntu 2.4.1+dfsg-1）。`editroom-app`/`ffmpeg`/`ffprobe` 的 `ldd` 均无 `not found`，且脚本断言每个
+非基础系统库都解析到 AppDir 内；FFmpeg 统一用 `/opt/ffmpeg-cli`（`--disable-gpl --disable-nonfree --disable-version3
+--enable-libopenh264`），包内 `-buildconf` 无 GPL/nonfree，manifest 中 x264/x265/xvid/libvmaf 为 0。**再加**
+`ubuntu:24.04` 无网络空容器（确认系统无 ffmpeg/ffprobe/OpenH264）实跑：AppRun 无头导出 exit 0（h264 320×180、2.0 s、
+65,197 B、stdout 0 B），包内 CLI 用 `libopenh264` 编码 exit 0（129,047 B）。Xvfb 下窗口 1480×940，抓图
+`YMAX=227/YAVG=59.3034` 非空白；`_NET_WM_ICON` 原始属性（`xprop -len 1000000`）65,538 个 CARDINAL 与源 256×256 PNG
+逐像素一致。`.desktop` 与 AppDir 根/hicolor 图标均逐字节等于源 PNG（sha256 `7dbd4a56…165f`）。**AppImage 未产出**
+（容器 PATH 无 `appimagetool`，apt 无候选，未下载未固定二进制；运行需 FUSE 未验证）。限制：release 二进制
+314,366,120 B 仍带 debuginfo；OpenH264/FFmpeg 再分发许可与源码提供文本未补齐；真实不装 FFmpeg 的实体机、其它发行版/
+架构、Wayland 与真实桌面双击未验证（详见 `REPORT.md`）。本轮未重跑 Linux 全量 workspace 测试，macOS 最终十项门禁
+10/10 exit 0（1493 passed / 0 failed）。
+
+**历史状态（2026-12-19 Wave 4，`team/platform-parity4`，§1.6）**：在 colima 容器里**实际跑通**（rc 0）：
 `Editroom-0.1.0-linux-aarch64.tar.gz` 74,565,945 字节，AppDir 327M；`usr/lib` 是 LGPL FFmpeg 8.1.4（`ldd` 无
 x264/x265）；`usr/bin/` 另带 LGPL 的 `ffmpeg`/`ffprobe` CLI（`FFMPEG_CLI_PREFIX=/opt/ffmpeg-cli`，
 `--disable-gpl --disable-nonfree --enable-libopenh264`；不设时脚本从链接的 FFmpeg 前缀推，GPL 构建拒绝捆绑）；
@@ -395,19 +414,20 @@ PowerShell 草稿：`cargo build --release -p editroom-app --target x86_64-pc-wi
 
 ## 4. 未验证项（汇总）
 
-- Linux：AppImage 产出/运行（容器无 `appimagetool`，未下载）；Wayland 下的输入事件与真实 Wayland 桌面
-  （headless weston 无 `wl_seat` 承载不了 GPUI；headless cage 已截图）；e2e-wave3 在**无声卡**容器里按原脚本
-  第 37 步失败（诊断跑改两行断言后 206/206 通过）；打包 CLI 依赖系统 `libopenh264.so.7`；打包校验在构建容器里
-  做（非干净机器）。
+- Linux：AppImage 产出/运行（容器无 `appimagetool`，未下载；运行需 FUSE）；Wayland 下的输入事件与真实 Wayland 桌面
+  （headless weston 无 `wl_seat` 承载不了 GPUI；headless cage 已截图）；真实不装 FFmpeg 的 Linux 实体机、其它发行版/架构
+  未验证（本轮只在干净 `ubuntu:24.04` 无 FFmpeg 容器中验证 AppRun）；e2e-wave3 在**无声卡**容器里按原脚本第 37 步
+  失败（诊断跑改两行断言后 206/206 通过）；本轮未重跑 Linux 全量 workspace 门禁（宿主/VM 网络限制，环境与命令见
+  `docs/evidence/p2/release-linux15/REPORT.md`）。
 - Windows：真实机器上的构建/链接/测试/运行/打包全流程；`evidence` 特性（`test-support`）在 Windows 上的解析；
   `package-windows.ps1` 从未运行；`GetProcessTimes` FFI、`taskkill /T /F`、`%USERPROFILE%`/`%LOCALAPPDATA%`
   路径只有 windows-gnu `cargo check` 与宿主机单测。
 - macOS：打包产物的 GUI 窗口显示（只有 headless 导出冒烟）；发布所需的 LGPL FFmpeg 与公证未做；
   外部终止钩子的问题见 §3.5（Dock 图标 Quit / 注销 / 关机的字面路径未执行，只验证了同一 AppleEvent 的
   `NSRunningApplication.terminate()`；外部终止下未命名工程 Save As 与多标签逐个 Save 未真窗口覆盖）。
-- 应用图标：Linux 打包换成真实图标后未在容器重跑；Wayland 的窗口图标被 GPUI 忽略（按设计，无操作）；
-  Windows 的 `.ico` 附带与 `build.rs` exe 嵌入未在 Windows 实机验证；Linux X11 窗口图标未在 Linux 窗口里截图核对。
-- 三平台发布包的 LGPL 合规（打包自带 LGPL FFmpeg、附许可证文本与源码获取方式）尚未落实；Linux 包的 OpenH264
-  依赖与许可口径未定。
+- 应用图标：Linux 打包与 X11 窗口图标已在容器重跑/核对（256 px 原始 `_NET_WM_ICON` 像素与源图一致）；Wayland 的窗口
+  图标被 GPUI 忽略（按设计，无操作）；真实 Wayland 桌面与 Windows 的 `.ico`/exe 嵌入仍未实机验证。
+- 三平台发布包的 LGPL 合规（打包自带 LGPL FFmpeg、附许可证文本与源码获取方式）尚未落实；Linux 包的 OpenH264 已随 AppDir，
+  但其许可/专利口径与再分发文本未定。
 - 跨路遗留（非本路文件）：`content.rs` 脚本 `cmd` 键在非 macOS 不匹配、`editor.rs`/`scrub.rs` 无声卡关开关不重置、
   `render` 的两个私有 `ffprobe_path` 不认 `.exe`、`editroom-settings::path` 的 home 解析私有。

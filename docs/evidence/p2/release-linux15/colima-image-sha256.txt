@@ -1,0 +1,1 @@
+ebda80e7e1b8220a4c1cd27dde2c90643ce4db58af44723195aaf8fd7b54ecec  /Volumes/DataExt/tmp/editroom-release-linux15/downloads/colima-core-v0.10.1/ubuntu-24.04-minimal-cloudimg-arm64-docker.qcow2

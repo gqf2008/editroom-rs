@@ -1,0 +1,31 @@
+install: creating uninstall script at /home/builder/.rustup/toolchains/1.100.0-aarch64-unknown-linux-gnu/lib/rustlib/uninstall.sh
+install: installing component 'rustc'
+install: installing component 'rust-std-aarch64-unknown-linux-gnu'
+install: installing component 'rust-docs'
+install: installing component 'rust-docs-json-preview'
+install: installing component 'cargo'
+install: installing component 'rustfmt-preview'
+install: installing component 'rust-analyzer-preview'
+install: installing component 'llvm-tools-preview'
+install: installing component 'clippy-preview'
+install: installing component 'rust-analysis-aarch64-unknown-linux-gnu'
+install: installing component 'llvm-bitcode-linker-preview'
+
+    rust installed.
+
+install: uninstalling component 'rustfmt-preview'
+install: creating uninstall script at /home/builder/.rustup/toolchains/1.100.0-aarch64-unknown-linux-gnu/lib/rustlib/uninstall.sh
+install: installing component 'rustfmt-preview'
+
+    rustfmt installed.
+
+install: uninstalling component 'clippy-preview'
+install: creating uninstall script at /home/builder/.rustup/toolchains/1.100.0-aarch64-unknown-linux-gnu/lib/rustlib/uninstall.sh
+install: installing component 'clippy-preview'
+
+    clippy installed.
+
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo 1.100.0 (3acc79c0c 2026-11-05)
+rustfmt 1.11.0-stable (0ef1bc3860 2026-11-09)
+clippy 0.1.100 (0ef1bc3860 2026-11-09)
