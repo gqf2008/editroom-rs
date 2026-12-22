@@ -2,6 +2,28 @@
 
 > 重大决策留痕：背景、选项、结论、理由。按时间倒序。Owner 的硬约束优先于这里的任何一条。
 
+## D-022 · 2026-12-22 · macOS 公证/装订由独立脚本完成，默认打包不上传
+
+- **背景**：`release-macos15` 只做了 Developer ID hardened runtime 签名，`spctl` 判 `Unnotarized Developer ID`；
+  从网络下载的 DMG 要在 Gatekeeper 下无阻碍打开并在离线时首次启动，需要 Apple 公证与 stapling。
+- **选项**：(a) 只把命令写进文档，每次手工执行；(b) 新增独立 `scripts/notarize-macos.sh`，显式调用才上传，
+  `package-macos.sh` 默认流程不变；(c) 把公证塞进 `package-macos.sh` 的默认流程。
+- **结论**：(b)。`scripts/notarize-macos.sh` 接收 `--dmg/--app/--identity`，凭据从 `--apple-id-file/--team-id-file/--password-file`
+  （或 `NOTARY_*_FILE` 环境变量）或 `--keychain-profile` 读取，绝不打印；写入输出目录的所有日志脱敏
+  （邮箱 → `<APPLE_ID>`，Apple ID/Team ID/密码/签名身份 → `<REDACTED>`）；失败退出非 0。流程为：用 `--identity`
+  给 DMG 签名（未签名 DMG 会被 `spctl` 判 `rejected / no usable signature`）→ 提交 1 → Accepted 后 staple DMG 与 app →
+  用 stapled app 重建并签名 DMG → 提交 2 → staple 最终 DMG → 校验 `stapler validate`、`spctl`（app 与 DMG 的 `-t open`
+  语境）、`codesign`、`hdiutil`。`--preflight` 只做本地检查，`--selftest` 测参数与脱敏，均不上传。
+  不创建或复用钥匙串 profile，不改系统设置；凭据文件不入库、不删除。
+- **理由**：默认构建路径保持零外部提交，公证只在 Owner 授权的发布动作里显式发生；两次提交覆盖「DMG 内 app 也要
+  staple、stapled app 重制 DMG 后需重新公证 DMG」的正规流程；日志脱敏与占位符避免个人信息进入仓库。
+- **结果（2026-12-22，`team/notarize16`）**：脚本端到端 rc 0，两次提交均 Accepted
+  （`62a9dc0d-b882-4c28-8393-20277834b06d`、`79d2176d-20d0-44c3-b523-d49833ae2438`）；最终 DMG 25,151,710 B，
+  SHA-256 `d81f7b9ab12b2510762b57500bb8bbd6bc2f95c6b7af7e04316dca4943a23d07`；app 与 DMG 均 `source=Notarized Developer ID`。
+  证据 `docs/evidence/p2/notarize16/`。
+- **边界**：公证票据绑定本次构建/DMG 字节，重建后需重跑；未在第二台干净 Mac 上做带 quarantine 的断网双击实测，
+  未验证 macOS 13 真机或 x86_64；对外发布/打 tag 仍需 Owner 逐次确认。
+
 ## D-021 · 2026-12-22 · macOS 发布包捆绑自建 LGPL FFmpeg 与 CLI，不依赖 Homebrew
 
 - **背景**：旧 `scripts/package-macos.sh` 只把本机可执行文件装进 `.app`：`otool -L` 仍指向

@@ -1,0 +1,3 @@
+/Volumes/DataExt/tmp/editroom-notarize16/final-mount/clean-copy/Editroom.app: accepted
+source=Notarized Developer ID
+origin=Developer ID Application: <REDACTED>

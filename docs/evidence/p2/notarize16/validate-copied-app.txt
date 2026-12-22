@@ -1,0 +1,2 @@
+Processing: /Volumes/DataExt/tmp/editroom-notarize16/final-mount/clean-copy/Editroom.app
+The validate action worked!

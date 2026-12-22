@@ -1,0 +1,3 @@
+Processing: /Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app
+Processing: /Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app
+The staple and validate action worked!
