@@ -1408,13 +1408,25 @@ mod tests {
             "offline note cleared: {:?}",
             view.notes
         );
-        for _ in 0..2000 {
+        // Wait (with a wall-clock deadline, not a fixed yield count: under a
+        // loaded `cargo test -j8` the worker may not be scheduled for longer
+        // than 2000 yields take) until the worker has sent its provider
+        // status and Finished, polling its messages on every refresh.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while job_running(&backend) {
+            refresh_captions_with_config(&mut backend, revision, config.clone());
             if !job_running(&backend) {
                 break;
             }
-            refresh_captions_with_config(&mut backend, revision, config.clone());
-            std::thread::yield_now();
+            if std::time::Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
         }
+        assert!(
+            !job_running(&backend),
+            "the caption worker finished within the wait deadline"
+        );
         let view = captions_view(&backend);
         assert!(
             matches!(view.status, CaptionStatusView::Unavailable { .. }),
