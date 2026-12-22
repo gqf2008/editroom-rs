@@ -31,8 +31,9 @@
 #
 # Outputs under $env:CARGO_TARGET_DIR\dist (or target\dist):
 #   Editroom\Editroom.exe + every DLL from FFmpeg's bin + ffmpeg.exe/ffprobe.exe
-#   + LICENSE + FFmpeg license texts + generated FFmpeg-NOTICE.txt
-#   + Editroom.ico + MANIFEST-SHA256.csv (bytes and SHA256 for every payload file)
+#   + LICENSE + AppIcon-LICENSE.txt + FFmpeg license texts
+#   + generated FFmpeg-NOTICE.txt + Editroom.ico
+#   + MANIFEST-SHA256.csv (bytes and SHA256 for every payload file)
 #   Editroom-<version>-windows-x64.zip
 #   Editroom-<version>-windows-x64.zip.sha256
 #
@@ -158,6 +159,9 @@ if ($forbiddenDlls.Count -gt 0) {
 
 $ffmpegInfo = Get-CliVersionInfo $ffmpegSource
 $ffprobeInfo = Get-CliVersionInfo $ffprobeSource
+if ($ffmpegInfo.Configuration -notmatch '(?:^|\s)--enable-libopenh264(?:\s|$)') {
+    Fail "ffmpeg configuration lacks --enable-libopenh264; Windows H.264 re-encoding requires libopenh264 because VideoToolbox is unavailable"
+}
 
 $licenseDirectories = @(
     $ffmpegRoot,
@@ -176,6 +180,18 @@ $licenseFiles = @(
     [PSCustomObject]@{ Source = $lgpl21Source; Destination = "FFmpeg-COPYING.LGPLv2.1" },
     [PSCustomObject]@{ Source = $lgpl3Source; Destination = "FFmpeg-COPYING.LGPLv3" }
 )
+
+# Fail fast on repository-owned payload too, before cargo. The root MIT text
+# covers editroom-rs; the separate upstream Editroom MIT notice covers the
+# bundled AppIcon asset and must remain beside the loose/embedded icon.
+$ico = Join-Path $repo "crates\editroom-app\assets\app-icon\AppIcon.ico"
+$repoLicense = Join-Path $repo "LICENSE"
+$appIconLicense = Join-Path $repo "crates\editroom-app\assets\app-icon\LICENSE-Editroom.txt"
+foreach ($requiredSource in @($ico, $repoLicense, $appIconLicense)) {
+    if (-not (Test-Path -LiteralPath $requiredSource -PathType Leaf)) {
+        Fail "missing repository-owned package input at $requiredSource"
+    }
+}
 
 # Workspace version from Cargo.toml ([workspace.package] version).
 $versionMatch = Select-String -Path (Join-Path $repo "Cargo.toml") -Pattern '^version\s*=\s*"([^"]+)"' |
@@ -204,14 +220,6 @@ $exe = Join-Path $targetDir "x86_64-pc-windows-msvc\release\editroom-app.exe"
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
     Fail "missing release binary at $exe"
 }
-$ico = Join-Path $repo "crates\editroom-app\assets\app-icon\AppIcon.ico"
-if (-not (Test-Path -LiteralPath $ico -PathType Leaf)) {
-    Fail "missing app icon at $ico"
-}
-$repoLicense = Join-Path $repo "LICENSE"
-if (-not (Test-Path -LiteralPath $repoLicense -PathType Leaf)) {
-    Fail "missing repository license at $repoLicense"
-}
 
 $dist = Join-Path $targetDir "dist"
 $stage = Join-Path $dist "Editroom"
@@ -222,6 +230,7 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 Copy-Item -LiteralPath $exe -Destination (Join-Path $stage "Editroom.exe")
 Copy-Item -LiteralPath $ico -Destination (Join-Path $stage "Editroom.ico")
 Copy-Item -LiteralPath $repoLicense -Destination (Join-Path $stage "LICENSE")
+Copy-Item -LiteralPath $appIconLicense -Destination (Join-Path $stage "AppIcon-LICENSE.txt")
 foreach ($dll in $sourceDlls) {
     Copy-Item -LiteralPath $dll.FullName -Destination (Join-Path $stage $dll.Name)
 }
@@ -269,7 +278,19 @@ foreach ($pattern in $requiredDllPatterns) {
         Fail "staged package is missing $pattern"
     }
 }
-foreach ($requiredFile in @("Editroom.exe", "Editroom.ico", "ffmpeg.exe", "ffprobe.exe", "LICENSE", "FFmpeg-NOTICE.txt")) {
+$requiredStagedFiles = @(
+    "Editroom.exe",
+    "Editroom.ico",
+    "ffmpeg.exe",
+    "ffprobe.exe",
+    "LICENSE",
+    "AppIcon-LICENSE.txt",
+    "FFmpeg-LICENSE.txt",
+    "FFmpeg-COPYING.LGPLv2.1",
+    "FFmpeg-COPYING.LGPLv3",
+    "FFmpeg-NOTICE.txt"
+)
+foreach ($requiredFile in $requiredStagedFiles) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $requiredFile) -PathType Leaf)) {
         Fail "staged package is missing $requiredFile"
     }
