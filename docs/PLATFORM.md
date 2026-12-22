@@ -342,12 +342,15 @@ pwsh -File scripts/package-windows.ps1 -FfmpegDir C:\deps\ffmpeg-lgpl -Jobs 4
 脚本先在 cargo 构建前 fail-closed 预检：`-FfmpegDir`/`FFMPEG_DIR` 必须给出；`bin\` 必须同时有
 `avcodec`/`avformat`/`avutil`/`swscale`/`swresample`/`avfilter`/`avdevice` 七类 DLL 与
 `ffmpeg.exe`/`ffprobe.exe`；两个 CLI 都必须能运行并报告不含 `--enable-gpl`/`--enable-nonfree` 的
-configuration；已知 GPL/nonfree DLL 文件名（x264/x265、libvmaf、libpostproc、libfdk-aac 等）直接拒绝，
+configuration；ffmpeg configuration 还必须含 `--enable-libopenh264`（Windows 没有 VideoToolbox，
+缺软件 H.264 回退直接拒绝）。已知 GPL/nonfree DLL 文件名（x264/x265、libvmaf、libpostproc、libfdk-aac 等）直接拒绝，
 该正则不会误伤 BSD 许可的 `libopenh264`。`LICENSE`/`LICENSE.md`、`COPYING.LGPLv2.1`、
-`COPYING.LGPLv3` 任一缺失也拒绝打包。通过后才运行
+`COPYING.LGPLv3` 任一缺失也拒绝打包；仓库根 MIT `LICENSE`、图标 `AppIcon.ico` 和上游
+`LICENSE-Editroom.txt` 同样在 cargo 前强制预检。通过后才运行
 `cargo build --release -p editroom-app --target x86_64-pc-windows-msvc`，并在
 `$CARGO_TARGET_DIR\dist\Editroom\` 组装 `Editroom.exe`、`Editroom.ico`、FFmpeg `bin\` 的**全部 DLL**
-（覆盖 CLI 的 avfilter/avdevice/OpenH264 等依赖）、两个 CLI、仓库与 FFmpeg 许可文本、生成的
+（覆盖 CLI 的 avfilter/avdevice/OpenH264 等依赖）、两个 CLI、仓库 `LICENSE`、
+`AppIcon-LICENSE.txt`（Wonder Assembly LLC MIT）与 FFmpeg 许可文本、生成的
 `FFmpeg-NOTICE.txt`（实际版本/configuration + 官方源码 URL，不虚构版权行）和
 `MANIFEST-SHA256.csv`（每个 payload 文件的字节数与 SHA256）。最后生成
 `Editroom-<version>-windows-x64.zip` 与 `.zip.sha256`； staged 文件缺失会非零退出，不再仅警告后继续出包。

@@ -76,6 +76,7 @@ dist\
     swscale-*.dll / swresample-*.dll / avfilter-*.dll / avdevice-*.dll
     [FFmpeg bin 中的其他非 GPL/nonfree DLL，例如 OpenH264]
     LICENSE
+    AppIcon-LICENSE.txt
     FFmpeg-LICENSE.txt
     FFmpeg-COPYING.LGPLv2.1
     FFmpeg-COPYING.LGPLv3
@@ -87,7 +88,9 @@ dist\
 
 - [ ] `FFmpeg-NOTICE.txt` 含实际 CLI 报告的版本与 configuration、官方源码 URL
   （`https://ffmpeg.org/download.html`、`https://git.ffmpeg.org/ffmpeg.git`），没有虚构版权行。
-- [ ] `MANIFEST-SHA256.csv` 覆盖 exe、全部 DLL、CLI、图标、许可和 NOTICE 的相对文件名、字节数、SHA256。
+- [ ] `MANIFEST-SHA256.csv` 覆盖 exe、全部 DLL、CLI、图标、许可和 NOTICE 的相对文件名、字节数、SHA256；
+  必须含根 `LICENSE`（editroom-rs contributors 的 MIT）与 `AppIcon-LICENSE.txt`
+  （Wonder Assembly LLC 的 MIT permission notice），且哈希与源文件一致。
 - [ ] zip 包含 `Editroom` 目录中的全部文件（zip 内直接是文件，不再嵌套一层 `Editroom`）。
 
 在构建机验证清单和 zip 哈希：
@@ -120,7 +123,13 @@ Get-Content -LiteralPath "$zip.sha256"
 
 - [ ] 在临时 FFmpeg 前缀副本里移除一个必需 DLL，运行 `-SkipBuild`：脚本非零退出，且不生成“成功”zip；恢复文件。
 - [ ] 分别移除 `ffmpeg.exe`、`ffprobe.exe`、一份 LGPL 文本，重复上述检查。
+- [ ] 临时把仓库根 `LICENSE` 或 `crates/editroom-app/assets/app-icon/LICENSE-Editroom.txt` 改名，
+  运行 `-SkipBuild`：脚本应在 cargo/复制之前非零退出；检查后恢复。
 - [ ] 用另一个明确含 `--enable-gpl` 或 `--enable-nonfree` 的 FFmpeg 前缀做负向夹具：脚本在复制前拒绝。
+- [ ] 用不含 `--enable-libopenh264` 的 LGPL configuration 做负向夹具：脚本非零退出并明确指出
+  Windows H.264 re-encode 需要 libopenh264；不能因 GPL 检查通过而继续。
+- [ ] 用 `ffmpeg.exe -version` 非零退出的受控夹具：脚本非零退出，不读取/信任残缺输出。
+- [ ] 用退出码 0 但没有任何 `configuration:` 行的受控 CLI 夹具：脚本 fail-closed，非零退出。
 - [ ] 在临时前缀副本放入名为 `libx264-test.dll` / `libx265-test.dll` 的负向夹具：脚本按文件名拒绝；
   `libopenh264.dll` 不应触发 x264/x265 守卫。不要用真实 GPL 库生成或分发正式包。
 - [ ] 未设置 `-FfmpegDir` / `FFMPEG_DIR` 时脚本非零退出，不再退回“依赖 Path 上的 FFmpeg”。
@@ -141,6 +150,7 @@ Get-Content -LiteralPath "$zip.sha256"
   Get-ChildItem -File | Sort-Object Name
   Get-ChildItem -File -Filter *.dll | Sort-Object Name
   Test-Path .\Editroom.exe, .\ffmpeg.exe, .\ffprobe.exe, .\Editroom.ico
+  Test-Path .\LICENSE, .\AppIcon-LICENSE.txt, .\FFmpeg-LICENSE.txt
   Test-Path .\FFmpeg-NOTICE.txt, .\FFmpeg-COPYING.LGPLv2.1, .\FFmpeg-COPYING.LGPLv3
   ```
 
@@ -185,8 +195,10 @@ if ($forbidden.Count -ne 0) { throw ($forbidden -join "`n") }
 
 - [ ] 上述显式相对路径调用运行的是**包内** CLI，退出码均为 0。
 - [ ] 保存的 configuration 不含 `--enable-gpl` / `--enable-nonfree`。
-- [ ] configuration 与 `FFmpeg-NOTICE.txt`、构建机记录一致；可用软件 H.264 回退时确认含
-  `--enable-libopenh264`，并核对 OpenH264 许可文本已随包或另行补齐。
+- [ ] configuration 与 `FFmpeg-NOTICE.txt`、构建机记录一致；必须含 `--enable-libopenh264`，
+  并核对 OpenH264 许可文本已随包或另行补齐。Windows 没有 VideoToolbox，缺此配置不能通过打包。
+- [ ] `AppIcon-LICENSE.txt` 含 Wonder Assembly LLC 的 MIT 版权与 permission notice，内容与
+  `crates/editroom-app/assets/app-icon/LICENSE-Editroom.txt` 一致。
 - [ ] 许可文件可打开且内容完整，NOTICE 的版本和源码获取说明对应这次包内二进制。
 
 ## 6. 双击运行、图标与媒体功能
