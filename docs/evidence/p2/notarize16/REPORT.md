@@ -54,7 +54,7 @@
 | SHA-256 | `4ed63b8523a54d7e46d6747175f44c330fae1320fc94c6035b597afed8e08158`（`DMG-SHA256.txt`） |
 | app | `/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app`（已 staple，`Contents/CodeResources` 为装订票据） |
 | 与输入差异 | 输入 25,138,687 B / `c73c4b10…`；最终版本差异来自 app 装订票据、DMG 重建，以及 DMG 的 Developer ID 签名与装订 |
-| 权限 | DMG 与 `DMG-SHA256.txt` 644；DMG 内 app 的 `Contents`/`MacOS`/可执行文件 755、普通文件 644、`CodeResources` 644（`final-app-*-perms.txt`、`codesign-copied-app.txt`） |
+| 权限 | DMG 与 `DMG-SHA256.txt` 644；DMG 内 app 的 `Contents`/`MacOS`/可执行文件 755、普通文件 644、`CodeResources` 644（`app-contents-perms.txt`、`app-macos-perms.txt`、`codesign-copied-app.txt`） |
 
 验证结果均为命令真实退出码（原始输出在脱敏文件里）：
 
@@ -87,9 +87,12 @@
 - 流程：本地预检 app 签名与 DMG → 用 `--identity` 给 DMG 签名 → 提交 1 → 不合规则失败并取脱敏 `notarytool log`
   退出非 0 → Accepted 后 staple DMG 与 app → 用 staple 过的 app（`Applications` 符号链接、原卷名）重建 DMG →
   签名 → 提交 2 → staple 最终 DMG → 校验 stapler validate、spctl（app 与 DMG 的 `-t open` 语境）、codesign、
-  hdiutil，写 `summary.json` 与 `DMG-SHA256.txt`。第一次提交失败时保留第一份已 staple 的 DMG；第二次失败时保留
-  第一份并把被拒候选留在 `.new.dmg`。凭据只存在 shell 变量与临时文件（输出目录下 `.raw`，退出时 trap 清除）；
-  所有写入 `--output-dir` 的日志都经过脱敏函数。脚本不打印凭据或签名身份，失败退出非 0。
+  hdiutil，写 `summary.json` 与 `DMG-SHA256.txt`。提交 1 失败时在 staple 之前即退出（不会产生已 staple 的产物）；
+  提交 1 成功之后的 staple/重建/提交 2 任一步失败时保留第一份已 staple 的 DMG，提交 2 被拒时候选留在 `.new.dmg`。
+  凭据只读入 shell 变量并写入权限 600 的临时文件（输出目录下 `.raw`，退出时 trap 清除），不打印；但传入 notarytool 的
+  `--apple-id/--team-id/--password` 是命令行参数，运行期间同一用户可通过 `ps` 看到（见 §5 残留风险；脚本另支持
+  可选的 `--keychain-profile` 路线）。所有写入 `--output-dir` 的日志都经过脱敏函数。脚本不打印凭据或签名身份，
+  失败退出非 0。
 - 首次试跑暴露并修复的 bug（1）：重建 DMG 的临时路径曾写成 `<name>.dmg.new`，`hdiutil create` 实际产出
   `<name>.dmg.new.dmg`，后续 `codesign` 找不到文件退出 1（提交 #4 已 Accepted 但流程失败）。改为
   `<name>.new.dmg` 后整流程 rc 0（提交 #5/#6）。
@@ -110,6 +113,9 @@
   校验。app 可执行代码未变（装订仅新增票据文件），`codesign --deep --strict` 通过；真窗口解码绘制见
   `docs/evidence/p2/release-macos15/REPORT.md`。
 - `notarytool history` 未运行（没有现成 profile，按授权未创建/复用其它项目的 profile）。
+- **凭据 argv 暴露（残留风险）**：notarytool 没有从环境变量或文件读取 app-specific password 的选项，当前调用把
+  `--apple-id/--team-id/--password` 作为命令行参数传入，运行期间同一用户可经 `ps` 看到；输出、日志与证据均不含凭据，
+  仅进程表临时可见。脚本支持可选的 `--keychain-profile`（不创建钥匙串项）作为非 argv 路线，本轮未创建/复用 profile。
 - 公证与票据绑定本次 app 的 CDHash 与本次 DMG 字节；任何重新构建或修改都需要重新执行公证/装订。
 - 未验证 Apple 服务侧吊销/离线首次启动的长期行为；OpenH264/FFmpeg 等许可与源码提供事项同 `release-macos15`
   REPORT，不在本轮范围。

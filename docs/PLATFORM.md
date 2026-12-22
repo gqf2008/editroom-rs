@@ -315,7 +315,7 @@ SHA-256 `c73c4b10bca3183271871ffaa4bd58d1d38186fe60eb4be4444cae71a5fc210c`；`hd
 Info.plist 的 min 为 13.0，主程序/CLI/8 个 dylib 共 **11/11** Mach-O 实测 `minos=13.0`；
 `Resources/LICENSE`、`LICENSE-Editroom.txt` 与 OpenH264 BSD 许可均非空且在签名前。
 `codesign --verify --deep --strict` rc 0，CodeDirectory 含 `runtime` 且有 secure timestamp（19:11:56）；
-`spctl -a -vv` rc **3 / Unnotarized Developer ID**（如实保留，未声称公证）。
+`spctl -a -vv` rc **3 / Unnotarized Developer ID**（当时；如实保留，未声称公证）。
 `scripts/package-macos.sh --selftest` 的参数缺值/空值负向测试通过，GPL 前缀与缺 OpenH264 许可也按预期失败。隔离导出 rc 0、stdout 0 B，
 包内 OpenH264 与 VideoToolbox 各编码 1 秒/30 帧成功；解锁会话中包内 app 真窗口完成解码绘制。
 完整命令、原始 `otool` / buildconf / codesign / spctl / DMG / 导出与窗口证据见

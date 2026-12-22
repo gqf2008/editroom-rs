@@ -22,6 +22,9 @@
   SHA-256 `4ed63b8523a54d7e46d6747175f44c330fae1320fc94c6035b597afed8e08158`；app 与 DMG 均 `source=Notarized Developer ID`。
   证据 `docs/evidence/p2/notarize16/`。
 - **权限**：脚本全局 `umask 022`，只对临时 raw 目录（700）与 secrets 文件（600）收紧；DMG 内 app 为 755/644。
+- **残留风险（argv 暴露）**：当前调用把 `--apple-id/--team-id/--password` 作为 notarytool 的命令行参数，运行期间同一用户
+  可通过 `ps` 看到；notarytool 没有从环境变量或文件读取密码的选项，只能走 keychain profile 或交互提示。脚本支持可选的
+  `--keychain-profile`（/`NOTARY_KEYCHAIN_PROFILE`）作为非 argv 路线，不创建钥匙串项；本轮未创建/复用其它项目 profile。
 - **边界**：公证票据绑定本次构建/DMG 字节，重建后需重跑；未在第二台干净 Mac 上做带 quarantine 的断网双击实测，
   未验证 macOS 13 真机或 x86_64；对外发布/打 tag 仍需 Owner 逐次确认。
 
