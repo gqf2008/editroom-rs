@@ -1,0 +1,5 @@
+total 0
+drwxr-xr-x@ 4 sqb   staff  128 12月 22 21:34 .
+drwxr-xr-x  5 root  wheel  160 12月 22 21:35 ..
+lrwxr-xr-x@ 1 sqb   staff   13 12月 22 21:34 Applications -> /Applications
+drwxr-xr-x@ 3 sqb   staff   96 12月 22 21:34 Editroom.app

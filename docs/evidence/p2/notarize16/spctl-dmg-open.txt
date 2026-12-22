@@ -1,0 +1,2 @@
+/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom-0.1.0-macos-arm64.dmg: accepted
+source=Notarized Developer ID

@@ -1,0 +1,3 @@
+/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app: accepted
+source=Notarized Developer ID
+origin=<REDACTED>

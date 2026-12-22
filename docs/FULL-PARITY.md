@@ -133,7 +133,7 @@
 | analysis-parity | `d817bb4` | `docs/evidence/p2/analysis/` | GATES GREEN（638686e，10 项） | 无真实 whisper/CLIP 模型运行（假 CLI + loopback HTTP）；格式矩阵依赖本机 ffmpeg 编码器 |
 | mcp-parity | `0a9ebc9` | `docs/evidence/p2/mcp/` | GATES GREEN（10d08cf，10 项；合并后复跑 GREEN） | 仅 macOS；未接 GUI 进程（独立 headless Editor）；部分工具在 core 合并后已可用（待 integration 补） |
 | magic-parity | `263d3ac` | `docs/evidence/p2/magic/` | GATES GREEN（dc56528，10 项；合并后复跑 GREEN） | 远端 HTTPS 未调用真实收费服务；Apple 本地仅占位；AutoPlanner/Improver 基础版 |
-| platform-parity | `908cf3d` | `docs/evidence/p2/platform/`、`docs/PLATFORM.md` | GATES GREEN | Linux 缺系统开发库（apt 清单已列）；Windows 仅配置检查；DMG ad-hoc 未公证 |
+| platform-parity | `908cf3d` | `docs/evidence/p2/platform/`、`docs/PLATFORM.md` | GATES GREEN | Linux 缺系统开发库（apt 清单已列）；Windows 仅配置检查；DMG 当时 ad-hoc 未公证（2026-12-22 `team/notarize16` 已完成 Developer ID 签名、公证与 staple，见 `docs/evidence/p2/notarize16/`） |
 | ui-parity | `e3a1013` | `docs/evidence/p2/ui/`（REPORT、e2e.log 89 步、8 张 PNG、gates） | GATES GREEN | 文本/变换控件只读；单工程 tab；Audio Scrubbing 未接 UI；E2E 合成 1080p 正确性为主 |
 | integration-parity | `def7308` | `docs/evidence/p2/integration/`（ffprobe/ebur128 −14.0 LUFS/compare 2.03/255）、刷新 p2/mcp（210 checks）与 p2/magic | GATES GREEN | mask/greenScreen/grain/hueSat/levels/dropShadow 仅模型；HEVC alpha 回退；mkv/webm/mov 仅单测；reframe 单次缩放 |
 | e2e-parity | `ac7434c` | `docs/evidence/p2/e2e/`、`docs/E2E.md` | GATES GREEN | 可听设备同步/真上屏 present/真实 editor 窗口截屏未测；每负载单次 10 s |
@@ -266,8 +266,9 @@
 
 ## 23. Wave 15 — 三平台自包含发布包与门禁 flake（2026-12-22）
 
-- [x] **macOS 自包含包**（`team/release-macos15`，合并 `659186e`）：LGPL FFmpeg 8.1.4 + OpenH264 2.7.0 固定源码构建、`@rpath` 打包、许可/源码文本、Developer ID hardened runtime 签名；DMG 25.1 MB、`env -i` 隔离导出与两种 H.264 编码、真窗口解码；未公证
+- [x] **macOS 自包含包**（`team/release-macos15`，合并 `659186e`）：LGPL FFmpeg 8.1.4 + OpenH264 2.7.0 固定源码构建、`@rpath` 打包、许可/源码文本、Developer ID hardened runtime 签名；DMG 25.1 MB、`env -i` 隔离导出与两种 H.264 编码、真窗口解码；当时未公证（后由 `team/notarize16` 完成公证/staple，见下）
 - [x] **Linux 自包含包**（`team/release-linux15`，合并 `90e6860`）：完整共享库闭包、8 份许可/源码文本、GPL fail-closed 守卫、strip（tar 34.3 MB）、RUNPATH `$ORIGIN`、无网络干净 ubuntu:24.04 11 步验证（含 App→libopenh264 强制重编码）、X11 图标像素核对；AppImage 未产出
 - [x] **Windows 打包准备**（`team/release-windows15`，合并 `e07a704`）：脚本 fail-closed（DLL/CLI/许可/OpenH264/GPL 名守卫）、NOTICE/MANIFEST/哈希、根 MIT LICENSE、`docs/WINDOWS-VALIDATION.md` 实机清单；未实机
 - [x] **门禁 flake 根治**（`team/captions-wait15`，合并 `81533f4`）：captions offline-recovery 测试改为 10 s 时间界等待并断言 job 结束（注入延迟复现/300 次压测/门禁全绿）
-- [ ] 发布前剩余（issue 47）：macOS 公证（需 Owner 授权上传 Apple）与无 Homebrew 实体机/x86_64/旧系统；Linux 实体机/其它发行版/x86_64/AppImage/Wayland 桌面；Windows 全量实机验证；第三方许可全文与法务审核；版本/CHANGELOG/正式发布动作（Owner 确认）
+- [x] **macOS 公证与装订**（`team/notarize16`，2026-12-22，Owner 授权；`docs/evidence/p2/notarize16/`）：`scripts/notarize-macos.sh` 显式调用才上传；两次 notarytool 提交均 Accepted（`37c8196e-1818-4422-b167-3540d6806a91`、`3b46418d-82db-47aa-87b1-cf1173f90e66`）；签名 DMG 与 stapled app 均为 `source=Notarized Developer ID`，最终 DMG 25,151,708 B / SHA-256 `4ed63b8523a54d7e46d6747175f44c330fae1320fc94c6035b597afed8e08158`；从 DMG 拷出的 app 隔离 `env -i` 导出通过
+- [ ] 发布前剩余（issue 47）：macOS 第二台干净 Mac 带 quarantine 断网双击实测、从未装 Homebrew 的实体机/x86_64/旧系统；Linux 实体机/其它发行版/x86_64/AppImage/Wayland 桌面；Windows 全量实机验证；第三方许可全文与法务审核；版本/CHANGELOG/正式发布动作（Owner 确认）

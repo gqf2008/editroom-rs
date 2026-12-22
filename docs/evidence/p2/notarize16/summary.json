@@ -1,0 +1,26 @@
+{
+  "bytes": 25151708,
+  "checks": {
+    "codesign-app": 0,
+    "codesign-dmg": 0,
+    "hdiutil-dmg": 0,
+    "spctl-app": 0,
+    "spctl-dmg-open": 0,
+    "validate-app": 0,
+    "validate-dmg": 0
+  },
+  "dmg": "/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom-0.1.0-macos-arm64.dmg",
+  "sha256": "4ed63b8523a54d7e46d6747175f44c330fae1320fc94c6035b597afed8e08158",
+  "submissions": [
+    {
+      "id": "37c8196e-1818-4422-b167-3540d6806a91",
+      "status": "Accepted",
+      "step": "dmg_with_unstapled_app"
+    },
+    {
+      "id": "3b46418d-82db-47aa-87b1-cf1173f90e66",
+      "status": "Accepted",
+      "step": "dmg_with_stapled_app"
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+Processing: /Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app
+The validate action worked!
