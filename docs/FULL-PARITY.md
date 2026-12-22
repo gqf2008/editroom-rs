@@ -246,3 +246,9 @@
 - [x] **issue 32/38/41/44 macOS 真窗口鼠标**（`team/macos-mouse11`，合并 `99b29b1`）：`.cghidEventTap` 送达；pills/拖动/未保存面板/字幕右键菜单与弹层不穿透/FontPicker/色板/文本框鼠标选区/滑杆/tooltip/TabStrip 溢出菜单全部 PASS
 - [x] **标题栏双击缩放修复**（同上）：纯双击调用 `Window::titlebar_double_click()`，控件双击不缩放且保留自身点击，单标签标题双击缩放；TestWindow 测试 + 红→绿
 - [x] 修复后真窗口复验（2026-12-22 解锁会话）：`orchestrate.sh tJ-titlebar-zoom.sh tA-titlebar.sh` 全通过（`docs/evidence/p2/macos-mouse11/postfix/`），issue 32 该项关闭
+
+## 20. Wave 12 — macOS 真窗口 Wave 6 与链接文件夹复验（2026-12-22）
+
+- [x] **issue 38 残余 macOS 真窗口**（`team/macos-parity12`，合并 `82a9957`）：Wave 6 17/17 PASS（轨道头 M/S/眼/锁、增益药丸、Exposure 滑块、Shadows 色轮、淡入手柄、增益线、标记面板+拖动、两条分隔条不粘滞、+Video/+Audio、导出裁剪框拖动不粘滞），20 张 PNG + sha256；首轮锁屏前 13/17 有效通过如实披露
+- [x] **issue 41 残余 macOS 真窗口**（同上）：链接文件夹 11/11 断言 PASS——Reload Folder from Disk（增/删→精确集合 + toast）、缺失 banner/Offline/缺失菜单、Locate 对话框重链 + Online、顶层缺失右键 Locate、激活 sync 增删；20 张 PNG + sha256
+- [ ] 残余：切 tab 触发刷新分支；Reload 改名/移动分支真窗口；中文输入法路径输入；真人手点（全为 `.cghidEventTap` 合成输入）

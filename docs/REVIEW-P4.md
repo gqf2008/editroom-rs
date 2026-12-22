@@ -305,3 +305,11 @@ Owner 确认会话解锁后派两路：`team/unlocked11`（上屏测量 + i18n �
 - 发现并修复缺陷（issue 32 残余）：自绘标题栏双击缩放无效（`title_bar()` 未调用 GPUI 动作）→ 标题栏根 div 响应无修饰键纯双击调用 `Window::titlebar_double_click()`（macOS 按 `AppleActionOnDoubleClick` Zoom/Minimize/None/Fill；其它平台 no-op），标题栏控件仅在纯双击 mouse-down 时 `stop_propagation`（单击/拖动/pill/tab 自身点击不变）；`#[gpui::test]` TestWindow 测试 + 红→绿日志。
 - 评审 P2 修复：重建合并提交 `09c2364` 补 `merge:` 前缀与 `Co-Authored-By`；REPORT 头部/§6 限定「初验轮」与最终状态；补红→绿与 tA3 首点说明（`3d28c86`/`2925bcc`）。
 - **真窗口复验（2026-12-22 09:18，解锁会话）**：修复后在真窗口复跑 `tools/orchestrate.sh tJ-titlebar-zoom.sh tA-titlebar.sh` rc=0——空白条三处双击缩放 `1470×923` 并恢复、⇧ 双击不缩放、Search pill / tab chip 双击不缩放且自身点击仍生效、拖动正常、tA 5 pill + 拖动回归通过（`docs/evidence/p2/macos-mouse11/postfix/`）。
+
+## 追加：Wave 12 — macOS 真窗口 Wave 6 17 项与链接文件夹流程复验（2026-12-21/22，`team/macos-parity12` → `82a9957`）
+
+解锁会话下用 `.cghidEventTap` 合成鼠标在 macOS 真窗口补完 issue 38/41 的真窗口残余（纯证据/文档，无产品代码改动；独立评审 ACCEPT WITH CHANGES → P2 修复 `1f6991f`）。
+- **Wave 6 17/17 PASS**（1200×800 真窗口，18 条断言全部 attempt 1）：轨道头 A1 M / A2 S / V1 眼 / V2 锁、增益药丸 +20px→gainDB 3.0、Exposure 滑块 0.9398、Shadows 色轮 |y| 0.7742、淡入手柄 35/30、增益线 →−26.9 dB、标记单击面板差 11.152 + 拖到 2.0 s、竖向分隔条 252→292、横向分隔条 597→567 且松手不粘滞、`+Video`/`+Audio` 2→3、导出 Vertical 裁剪框 [255 368]→[295 408] 且松手不粘滞；20 张真窗口 PNG + sha256。
+- **issue 41 链接文件夹真窗口 11/11 断言 PASS**：F1 Reload Folder from Disk（磁盘加 `new.mp4`、删 `b.mp4` → assets `[a,c,new]` + toast “Folder reloaded from disk”）；F2 缺失文件夹 → 激活 sync 出现缺失 banner/Offline 磁贴/缺失右键菜单无 Reload → banner Locate 自绘对话框输入新路径 → `folders[0].path` 与资产迁到 `moved/broll2`、banner 消失、Online；F2b 顶层缺失右键 Locate → `moved/broll3`；F3 窗口激活 sync 加 `d.mp4`/删 `b.mp4` → assets `[a,c,d]`；20 张 PNG + sha256。
+- 首轮锁屏前部分证据（13/17 有效通过 + 一条旧脚本空断言、锁屏时间线、探针推断标注）保留；未发现产品缺陷。残余：切 tab 触发刷新分支、真实 Reload 改名/移动分支、中文输入法路径输入、真人手点。
+- 干净 main 门禁 `82a9957`：10/10 exit 0（1454 passed / 0 failed / 10 ignored）。
