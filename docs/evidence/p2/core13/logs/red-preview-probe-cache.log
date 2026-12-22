@@ -1,0 +1,37 @@
+   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/core13/crates/editroom-editor)
+warning: fields `revision`, `ffmpeg`, and `sources` are never read
+   --> crates/editroom-editor/src/preview.rs:114:5
+    |
+113 | pub(crate) struct PreviewProbeCache {
+    |                   ----------------- fields in this struct
+114 |     revision: u64,
+    |     ^^^^^^^^
+115 |     ffmpeg: PathBuf,
+    |     ^^^^^^
+...
+119 |     sources: Vec<(String, String)>,
+    |     ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `editroom-editor` (lib test) generated 1 warning
+    Finished `test` profile [optimized + debuginfo] target(s) in 1.62s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/core13-56205766/debug/build/editroom-editor/f92206aa38a9696a/out/editroom_editor-f92206aa38a9696a)
+
+running 1 test
+
+thread 'preview::tests::source_colour_probe_is_reused_across_overlay_rebuilds_and_rerun_on_a_revision' (149924054) panicked at crates/editroom-editor/src/preview.rs:450:9:
+assertion `left == right` failed: an overlay-only rebuild must reuse the cached probe results
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test preview::tests::source_colour_probe_is_reused_across_overlay_rebuilds_and_rerun_on_a_revision ... FAILED
+
+failures:
+
+failures:
+    preview::tests::source_colour_probe_is_reused_across_overlay_rebuilds_and_rerun_on_a_revision
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 50 filtered out; finished in 0.16s
+
+error: test failed, to rerun pass `-p editroom-editor --lib`

@@ -199,12 +199,14 @@ const WINDOW_ROLL_FRAMES: usize = 2_400;
 /// used windows are dropped once the cache holds more than this.
 const MAX_CACHED_PCM_BYTES: usize = 48 * 1024 * 1024;
 /// The most frames a forward mixer read can overlap what a sequential
-/// stream has already produced: `StreamMixer::ensure_raw` reads one source
-/// frame past a piece (the interpolation lookahead) and a piece boundary
-/// between source samples needs one more. Evicting a sequential window
-/// keeps this many tail frames so the next forward read is a cache hit
-/// instead of a restart from the clip's first frame.
-const SEQUENTIAL_OVERLAP_FRAMES: usize = 2;
+/// stream has already produced ([`editroom_audio::MAX_CLIP_READ_OVERLAP_FRAMES`]):
+/// `StreamMixer::ensure_raw` reads one source frame past a piece (the
+/// interpolation lookahead) and a piece boundary between source samples
+/// needs one more. Evicting a sequential window keeps this many tail frames
+/// so the next forward read is a cache hit instead of a restart from the
+/// clip's first frame. The bound is owned by the mixer, not derived here:
+/// see the constant's docs for the `lo`/`hi` formula it comes from.
+const SEQUENTIAL_OVERLAP_FRAMES: usize = editroom_audio::MAX_CLIP_READ_OVERLAP_FRAMES;
 /// The interim mix is kept in memory up to this size while it is normalised;
 /// a longer mix spills to a scratch file and is replayed from there, so an
 /// export of any length has the same peak memory.
@@ -876,6 +878,14 @@ struct SequentialStream {
     /// Test-only: restarts from the clip's first frame (a backwards read).
     #[cfg(test)]
     restarts: usize,
+    /// Test-only: evictions of the cached window under budget pressure.
+    #[cfg(test)]
+    evictions: usize,
+    /// Test-only: the largest overlap (frames already produced that a read
+    /// started at again) seen, to check the mixer actually asked for the
+    /// 2-frame overlap the retained tail exists for.
+    #[cfg(test)]
+    max_overlap: usize,
 }
 
 impl SequentialStream {
@@ -889,6 +899,10 @@ impl SequentialStream {
             touch: 0,
             #[cfg(test)]
             restarts: 0,
+            #[cfg(test)]
+            evictions: 0,
+            #[cfg(test)]
+            max_overlap: 0,
         }
     }
 
@@ -924,6 +938,10 @@ impl SequentialStream {
         let tail = (frames - keep) * 2;
         self.cache = self.cache[tail..].to_vec();
         self.cache_start = self.produced - keep;
+        #[cfg(test)]
+        {
+            self.evictions += 1;
+        }
     }
 
     /// Hands out the next up to `step` frames from the (lazily built)
@@ -972,6 +990,10 @@ impl SequentialStream {
         let need_end = from.saturating_add(want).min(frames);
         if from < self.cache_start {
             self.restart();
+        }
+        #[cfg(test)]
+        if from < self.produced {
+            self.max_overlap = self.max_overlap.max(self.produced - from);
         }
         if from > self.produced {
             self.discard_until(from, cancel)?;
@@ -1038,6 +1060,9 @@ struct ClipDecoders<'a> {
     clips: Vec<Vec<ClipDecoder>>,
     tick: u64,
     cache_bytes: usize,
+    /// Cache budget in bytes: normally [`MAX_CACHED_PCM_BYTES`]; tests may
+    /// raise it to render a no-eviction reference through the same mixer.
+    cache_budget: usize,
     error: Option<ExportError>,
     cancel: &'a AtomicBool,
 }
@@ -1131,6 +1156,7 @@ impl<'a> ClipDecoders<'a> {
             clips,
             tick: 0,
             cache_bytes: 0,
+            cache_budget: MAX_CACHED_PCM_BYTES,
             error: None,
             cancel,
         })
@@ -1216,12 +1242,13 @@ impl<'a> ClipDecoders<'a> {
 
     /// Drops the least recently used window caches — PCM seek windows and
     /// the sequential (compressed / voice-isolated) streams' produced
-    /// windows alike — while they hold more than [`MAX_CACHED_PCM_BYTES`].
+    /// windows alike — while they hold more than the cache budget
+    /// (`cache_budget`, [`MAX_CACHED_PCM_BYTES`] unless a test raises it).
     /// A sequential stream whose window is dropped forgets its cached
     /// frames: a later read that needs them restarts from the clip's first
     /// frame (exact, just slower; the forward-only mixer rarely needs it).
     fn evict(&mut self, keep_track: usize, keep_clip: usize) {
-        while self.cache_bytes > MAX_CACHED_PCM_BYTES {
+        while self.cache_bytes > self.cache_budget {
             let mut oldest: Option<(u64, usize, usize)> = None;
             for (t, track) in self.clips.iter().enumerate() {
                 for (c, clip) in track.iter().enumerate() {
@@ -1533,6 +1560,45 @@ impl OutputSink<'_> {
     }
 }
 
+/// The streaming mixer's view of the plan's tracks: clip placement, gains,
+/// fades and speed (the PCM comes from the [`ClipDecoders`] source).
+fn stream_tracks(plan: &AudioRenderPlan) -> Vec<editroom_audio::StreamTrack> {
+    plan.tracks
+        .iter()
+        .map(|track| editroom_audio::StreamTrack {
+            gain_db: track.gain_db,
+            muted: track.muted,
+            solo: track.solo,
+            duck_under: track.duck_under,
+            duck_db: track.duck_db,
+            clips: track
+                .clips
+                .iter()
+                .map(|clip| {
+                    let speed = if clip.speed.is_finite() && clip.speed > 0.0 {
+                        clip.speed
+                    } else {
+                        1.0
+                    };
+                    editroom_audio::StreamClip {
+                        start: clip.timeline_start,
+                        duration: clip.duration,
+                        clip_start: clip.clip_start,
+                        clip_duration: clip.clip_duration,
+                        gain_db: clip.gain_db,
+                        fade_in: clip.fade_in,
+                        fade_out: clip.fade_out,
+                        fade_in_curve: clip.fade_in_curve,
+                        fade_out_curve: clip.fade_out_curve,
+                        speed,
+                        eq: clip.eq.filter(|eq| eq.active()),
+                    }
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 /// Renders the plan as a stream: decodes and mixes chunk by chunk (bounded
 /// memory, see [`editroom_audio::StreamMixer`]), normalises to the loudness
 /// target through the same two-pass gain + true-peak limiter as
@@ -1572,41 +1638,7 @@ pub fn render_audio_to(
         });
     }
     let mut source = ClipDecoders::new(plan, cancel)?;
-    let mut timeline_tracks = Vec::with_capacity(plan.tracks.len());
-    for track in &plan.tracks {
-        let clips = track
-            .clips
-            .iter()
-            .map(|clip| {
-                let speed = if clip.speed.is_finite() && clip.speed > 0.0 {
-                    clip.speed
-                } else {
-                    1.0
-                };
-                editroom_audio::StreamClip {
-                    start: clip.timeline_start,
-                    duration: clip.duration,
-                    clip_start: clip.clip_start,
-                    clip_duration: clip.clip_duration,
-                    gain_db: clip.gain_db,
-                    fade_in: clip.fade_in,
-                    fade_out: clip.fade_out,
-                    fade_in_curve: clip.fade_in_curve,
-                    fade_out_curve: clip.fade_out_curve,
-                    speed,
-                    eq: clip.eq.filter(|eq| eq.active()),
-                }
-            })
-            .collect();
-        timeline_tracks.push(editroom_audio::StreamTrack {
-            gain_db: track.gain_db,
-            muted: track.muted,
-            solo: track.solo,
-            duck_under: track.duck_under,
-            duck_db: track.duck_db,
-            clips,
-        });
-    }
+    let timeline_tracks = stream_tracks(plan);
     // Pass 1: mix into the interim store and measure the mix. The master
     // limiter stays off here: the normalisation stage applies gain and
     // limiter over the stored mix.
@@ -2420,6 +2452,164 @@ mod tests {
                 );
             }
         }
+        let _ = std::fs::remove_file(&aac);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    /// Issue 44: the mixer's forward overlap is not only the 1-frame
+    /// interpolation lookahead — at a fractional-speed piece boundary
+    /// (`48_000 x 1.0001 = 48_004.8` source frames) a read starts 2 frames
+    /// back (`MAX_CLIP_READ_OVERLAP_FRAMES`). Drive the real `StreamMixer`
+    /// through `ClipDecoders` over a plan whose 140 sequential clip windows
+    /// exceed the 48 MiB budget: the 2-frame overlap after an eviction must
+    /// stay a cache hit (no stream restarts) and the mix must be
+    /// bit-identical to the same plan rendered with no eviction at all.
+    #[test]
+    fn the_mixer_two_frame_overlap_survives_eviction_bit_exactly() {
+        let Some(ffmpeg) = crate::locate_ffmpeg() else {
+            eprintln!("skipping: no ffmpeg to generate the compressed fixture");
+            return;
+        };
+        let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+        let dir = std::path::PathBuf::from(base)
+            .join("editroom-export-tests")
+            .join(format!("evict-speed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let aac = dir.join("evict-speed.m4a");
+        const SECONDS: f64 = 1.1;
+        const SPEED: f64 = 1.0001;
+        // 140 first-chunk windows (~384 KB each, ~52.5 MiB) exceed the 48 MiB
+        // budget, so the LRU evicts before the second chunk reads the tails.
+        const CLIPS: usize = 140;
+        let status = std::process::Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=330:sample_rate=44100:duration=1.1",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-ar",
+                "44100",
+            ])
+            .arg(&aac)
+            .status();
+        if !status.is_ok_and(|status| status.success()) || !aac.is_file() {
+            eprintln!("skipping: ffmpeg could not encode the AAC fixture");
+            let _ = std::fs::remove_file(&aac);
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let mut clip = plan_clip(&aac, SECONDS);
+        clip.path = aac.to_string_lossy().into_owned();
+        clip.speed = SPEED;
+        let plan = AudioRenderPlan {
+            sample_rate: 48_000,
+            channels: 2,
+            total: SECONDS,
+            target_lufs: None,
+            true_peak_db: -1.5,
+            force_limit: false,
+            tracks: vec![AudioTrackPlan {
+                gain_db: 0.0,
+                muted: false,
+                solo: false,
+                duck_under: None,
+                duck_db: -12.0,
+                clips: vec![clip; CLIPS],
+            }],
+        };
+        let cancel = AtomicBool::new(false);
+        // The two-frame overlap needs a chunk boundary that falls between
+        // source frames; the shared bound is what the retained tail keeps.
+        let boundary = MIX_CHUNK_FRAMES as f64 * SPEED;
+        assert!(
+            boundary.fract() != 0.0,
+            "the test needs a fractional source-frame chunk boundary (got {boundary})"
+        );
+        assert_eq!(editroom_audio::MAX_CLIP_READ_OVERLAP_FRAMES, 2);
+
+        fn run(
+            plan: &AudioRenderPlan,
+            cancel: &AtomicBool,
+            cache_budget: usize,
+        ) -> (Vec<f32>, usize, usize, usize) {
+            let mut source = ClipDecoders::new(plan, cancel).expect("decoders");
+            source.cache_budget = cache_budget;
+            let tracks = stream_tracks(plan);
+            let frames = render_frames(plan);
+            let mut mixer =
+                editroom_audio::StreamMixer::new(tracks, 0.0, None, frames, &mut source);
+            let mut output = Vec::with_capacity(frames * 2);
+            loop {
+                let chunk = mixer.next_chunk(MIX_CHUNK_FRAMES);
+                if let Some(error) = mixer.source_mut().error.take() {
+                    panic!("mix failed: {error}");
+                }
+                if chunk.is_empty() {
+                    break;
+                }
+                output.extend_from_slice(&chunk);
+            }
+            let _ = mixer.finish();
+            let source = mixer.source_mut();
+            let (mut evicted, mut restarts, mut max_overlap) = (0, 0, 0);
+            for clip in &source.clips[0] {
+                if let DecodeKind::Sequential { stream } = &clip.kind {
+                    if stream.evictions > 0 {
+                        evicted += 1;
+                    }
+                    restarts += stream.restarts;
+                    max_overlap = max_overlap.max(stream.max_overlap);
+                }
+            }
+            (output, evicted, restarts, max_overlap)
+        }
+
+        let (evicting, evicted_clips, evicting_restarts, evicting_overlap) =
+            run(&plan, &cancel, MAX_CACHED_PCM_BYTES);
+        let (reference, reference_evictions, reference_restarts, reference_overlap) =
+            run(&plan, &cancel, usize::MAX);
+        assert!(
+            evicted_clips > 0,
+            "the {CLIPS} clip windows must exceed the 48 MiB budget and evict"
+        );
+        assert_eq!(
+            reference_evictions, 0,
+            "the reference runs without eviction"
+        );
+        assert_eq!(
+            evicting_restarts, 0,
+            "an evicted stream restarted instead of serving the forward overlap"
+        );
+        assert_eq!(reference_restarts, 0);
+        assert_eq!(
+            evicting_overlap,
+            editroom_audio::MAX_CLIP_READ_OVERLAP_FRAMES,
+            "the real mixer must ask for the 2-frame overlap the tail exists for"
+        );
+        assert_eq!(
+            reference_overlap,
+            editroom_audio::MAX_CLIP_READ_OVERLAP_FRAMES
+        );
+        assert_eq!(evicting.len(), render_frames(&plan) * 2);
+        assert_eq!(evicting.len(), reference.len());
+        assert!(
+            evicting.iter().zip(&reference).any(|(a, _)| *a != 0.0),
+            "the mix is silent"
+        );
+        assert!(
+            evicting
+                .iter()
+                .zip(&reference)
+                .all(|(a, b)| a.to_bits() == b.to_bits()),
+            "the evicting mix must be bit-identical to the no-eviction reference"
+        );
         let _ = std::fs::remove_file(&aac);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1661,6 +1661,138 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Issue 41 residual (issue 44 item 6): the composed export test above
+    /// only uses a 1 s source, which cannot show that a multi-second range
+    /// export really renders every frame of the span with its audio. A 4 s
+    /// real ffmpeg source (320x240@30 with AAC stereo sound), a project
+    /// in/out range of 1..3 s and the real composed-export pipeline must
+    /// produce a ~2 s mp4 with video and audio streams.
+    #[test]
+    fn composed_export_renders_a_multi_second_range_with_audio_and_video() {
+        let Some(ffmpeg) = editroom_export::locate_ffmpeg() else {
+            eprintln!("skipping: no ffmpeg on this machine");
+            return;
+        };
+        let dir = scratch_dir("composed-range");
+        let source = dir.join("source-4s.mp4");
+        let status = std::process::Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=320x240:rate=30:d=4",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=48000:duration=4",
+                "-filter_complex",
+                "[1:a]pan=stereo|c0=c0|c1=c0[a]",
+                "-map",
+                "0:v",
+                "-map",
+                "[a]",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-g",
+                "30",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "96k",
+                "-t",
+                "4",
+            ])
+            .arg(&source)
+            .status();
+        if !status.is_ok_and(|status| status.success()) {
+            eprintln!("skipping: this ffmpeg cannot generate the fixture");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let mut project = Project::new(320, 240, 30.0);
+        let asset_id = editroom_project::Marker::new(0.0, "").id;
+        project.assets.push(editroom_project::MediaAsset {
+            id: asset_id,
+            path: source.to_string_lossy().into_owned(),
+            relative_path: None,
+            playable_path: None,
+            name: "source-4s".into(),
+            kind: MediaKind::Video,
+            duration: 4.0,
+            width: 320,
+            height: 240,
+            fps: 30.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        });
+        let video_track = project.video_tracks[0].id;
+        project.clips.push(editroom_project::Clip {
+            id: editroom_project::Marker::new(0.0, "").id,
+            track_id: video_track,
+            kind: ClipKind::Video,
+            asset_id: Some(asset_id),
+            start: 0.0,
+            duration: 4.0,
+            ..Default::default()
+        });
+        let audio_track = project.audio_tracks[0].id;
+        project.clips.push(editroom_project::Clip {
+            id: editroom_project::Marker::new(1.0, "").id,
+            track_id: audio_track,
+            kind: ClipKind::Audio,
+            asset_id: Some(asset_id),
+            start: 0.0,
+            duration: 4.0,
+            ..Default::default()
+        });
+        project.in_point = Some(1.0);
+        project.out_point = Some(3.0);
+        let output = dir.join("out-2s.mp4");
+        let req = ExportRequest {
+            output: output.clone(),
+            overwrite: true,
+            range_only: true,
+            loudness: Some(-14.0),
+            ..Default::default()
+        };
+        let job = start(project, None, req, Vec::new()).expect("start composed export");
+        let summary = job.wait().expect("composed export succeeds").clone();
+        assert!(summary.audio, "the export includes the mixed audio");
+        assert_eq!(summary.container, "mp4");
+        assert!(
+            output.is_file() && summary.bytes > 0,
+            "the export wrote a file"
+        );
+        // 1..3 s at 30 fps: the compositor rendered the range only (60
+        // frames), and the muxed file lasts about 2 s with both streams.
+        assert_eq!(summary.frames, 60, "the range renders 60 frames, not 120");
+        let info = editroom_media::probe(&output).expect("probe the export");
+        let duration = info.duration.as_secs_f64();
+        assert!(
+            (duration - 2.0).abs() < 0.25,
+            "the in/out range is exported: {duration:.3}s (expected ~2.0s)"
+        );
+        assert!(info.video.is_some(), "the export has a video stream");
+        assert!(info.audio.is_some(), "the export has an audio stream");
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read dir")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name != "source-4s.mp4" && name != "out-2s.mp4")
+            .collect();
+        assert!(leftovers.is_empty(), "leftovers: {leftovers:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn range_exports_hand_the_in_out_span_to_the_compositor() {
         // The compositor gets the range (it renders only
