@@ -1,0 +1,11 @@
+Contents/MacOS/editroom-app minos=13.0 sdk=26.5
+Contents/MacOS/ffmpeg minos=13.0 sdk=26.5
+Contents/MacOS/ffprobe minos=13.0 sdk=26.5
+Contents/Frameworks/libavcodec.62.dylib minos=13.0 sdk=26.5
+Contents/Frameworks/libavdevice.62.dylib minos=13.0 sdk=26.5
+Contents/Frameworks/libavfilter.11.dylib minos=13.0 sdk=26.5
+Contents/Frameworks/libavformat.62.dylib minos=13.0 sdk=26.5
+Contents/Frameworks/libavutil.60.dylib minos=13.0 sdk=26.5
+Contents/Frameworks/libopenh264.8.dylib minos=13.0 sdk=26.5
+Contents/Frameworks/libswresample.6.dylib minos=13.0 sdk=26.5
+Contents/Frameworks/libswscale.9.dylib minos=13.0 sdk=26.5

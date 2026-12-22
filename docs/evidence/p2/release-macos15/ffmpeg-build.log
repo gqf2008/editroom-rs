@@ -5,3 +5,4 @@ build-ffmpeg-lgpl: installed /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm
 build-ffmpeg-lgpl: ffmpeg version 8.1.4 Copyright (c) 2000-2026 the FFmpeg developers
 build-ffmpeg-lgpl: buildconf /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/build-logs/ffmpeg-buildconf.txt
 build-ffmpeg-lgpl: linkage  /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/build-logs/otool-L.txt
+build-ffmpeg-lgpl: minos    /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/build-logs/deployment-target.txt

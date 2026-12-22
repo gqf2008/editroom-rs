@@ -1,1 +1,1 @@
-4d929d16fe592e1384533aaa8b75e58b495ec861ba7f1eb114f61e3dc03e5e6a  Editroom-0.1.0-macos-arm64.dmg
+c73c4b10bca3183271871ffaa4bd58d1d38186fe60eb4be4444cae71a5fc210c  Editroom-0.1.0-macos-arm64.dmg

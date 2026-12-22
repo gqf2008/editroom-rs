@@ -310,10 +310,13 @@ FFmpeg LICENSE、OpenH264 LICENSE 和带源码 URL/SHA-256 的 `FFmpeg-NOTICE.tx
    DMG 在 `$CARGO_TARGET_DIR/dist/`，创建后必须 `hdiutil verify`，并打印字节数与 SHA-256。
    脚本不会调用 notarytool、staple、推送、打 tag 或发布。
 
-本轮实测：app 52 MiB（`du -sk` 53,512 KiB），DMG **25,161,713 字节**，SHA-256
-`4d929d16fe592e1384533aaa8b75e58b495ec861ba7f1eb114f61e3dc03e5e6a`；`hdiutil verify` VALID。
-`codesign --verify --deep --strict` rc 0，CodeDirectory 含 `runtime` 且有 secure timestamp；
-`spctl -a -vv` rc **3 / Unnotarized Developer ID**（如实保留，未声称公证）。隔离导出 rc 0、stdout 0 B，
+评审修订后的干净树（`b020e4c`）重跑：app 52 MiB（`du -sk` 53,508 KiB），DMG **25,138,687 字节**，
+SHA-256 `c73c4b10bca3183271871ffaa4bd58d1d38186fe60eb4be4444cae71a5fc210c`；`hdiutil verify` VALID。
+Info.plist 的 min 为 13.0，主程序/CLI/8 个 dylib 共 **11/11** Mach-O 实测 `minos=13.0`；
+`Resources/LICENSE`、`LICENSE-Editroom.txt` 与 OpenH264 BSD 许可均非空且在签名前。
+`codesign --verify --deep --strict` rc 0，CodeDirectory 含 `runtime` 且有 secure timestamp（19:11:56）；
+`spctl -a -vv` rc **3 / Unnotarized Developer ID**（如实保留，未声称公证）。
+`scripts/package-macos.sh --selftest` 的参数缺值/空值负向测试通过，GPL 前缀与缺 OpenH264 许可也按预期失败。隔离导出 rc 0、stdout 0 B，
 包内 OpenH264 与 VideoToolbox 各编码 1 秒/30 帧成功；解锁会话中包内 app 真窗口完成解码绘制。
 完整命令、原始 `otool` / buildconf / codesign / spctl / DMG / 导出与窗口证据见
 [`docs/evidence/p2/release-macos15/REPORT.md`](evidence/p2/release-macos15/REPORT.md)。

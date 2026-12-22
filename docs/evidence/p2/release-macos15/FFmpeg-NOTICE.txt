@@ -18,6 +18,9 @@ The exact FFmpeg configure arguments are reproduced below. --disable-gpl,
 configuration; --disable-autodetect prevents build-host libraries from being
 picked up. VideoToolbox and AudioToolbox are Apple system frameworks.
 OpenH264 is the explicitly enabled, BSD-licensed H.264 software encoder.
+All binaries are built with MACOSX_DEPLOYMENT_TARGET=13.0 and
+-mmacosx-version-min=13.0; their LC_BUILD_VERSION minos is checked
+against that value after installation.
 
   --prefix=/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64
   --disable-gpl
@@ -47,8 +50,8 @@ OpenH264 is the explicitly enabled, BSD-licensed H.264 software encoder.
   --disable-libopencore-amrwb
   --disable-libvo-amrwbenc
   --disable-libkvazaar
-  --extra-cflags=-I/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/include
-  --extra-ldflags=-L/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib
+  --extra-cflags=-I/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/include -mmacosx-version-min=13.0
+  --extra-ldflags=-L/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib -mmacosx-version-min=13.0
 
 To replace the bundled FFmpeg, build the corresponding source with compatible
 configure options and replace the @rpath libraries and command-line tools in

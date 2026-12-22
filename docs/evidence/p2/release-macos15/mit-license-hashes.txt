@@ -1,0 +1,2 @@
+editroom-rs root LICENSE: e9db8324d83ff42210e55ff0dc65c99caac5e12b6af5037b5621520c562df818
+AppIcon LICENSE-Editroom.txt: dd4ed477fc9654db5aca736b822c1a61ae75c325b38742905d010d070b2f9a19

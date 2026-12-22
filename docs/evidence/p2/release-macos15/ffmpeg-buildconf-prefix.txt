@@ -28,7 +28,7 @@
     --disable-libopencore-amrwb
     --disable-libvo-amrwbenc
     --disable-libkvazaar
-    --extra-cflags=-I/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/include
-    --extra-ldflags=-L/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib
+    --extra-cflags='-I/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/include -mmacosx-version-min=13.0'
+    --extra-ldflags='-L/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib -mmacosx-version-min=13.0'
 
 Exiting with exit code 0

@@ -1,6 +1,6 @@
 # macOS 自包含 LGPL FFmpeg 产品包（release-macos15）
 
-分支 `team/release-macos15`，基点 main `157ba6c`；实现与首轮证据提交 `a2a96fb`。
+分支 `team/release-macos15`，基点 main `157ba6c`；实现与首轮证据提交 `a2a96fb`，评审修复 `b020e4c`。
 目标是让 `Editroom.app` 不再依赖 Homebrew、系统 FFmpeg、pkg-config 或用户 shell 配置。
 **本轮没有调用 notarytool、没有 staple、没有上传、没有 push、没有打 tag、没有对外发布。**
 
@@ -117,14 +117,16 @@ exit 1（`package-gpl-guard.log`）。两个脚本均通过 `bash -n` 与 `shell
 
 | 检查 | 结果 |
 | --- | --- |
-| app 体积 | `du -sh` 52 MiB；`du -sk` 53,512 KiB |
-| 主程序 | 30,279,680 B；ffmpeg 441,680 B；ffprobe 237,216 B |
-| DMG | **25,161,713 B** |
-| DMG SHA-256 | `4d929d16fe592e1384533aaa8b75e58b495ec861ba7f1eb114f61e3dc03e5e6a` |
+| app 体积 | `du -sh` 52 MiB；`du -sk` 53,508 KiB |
+| 主程序 | 30,264,496 B；ffmpeg 441,680 B；ffprobe 237,216 B |
+| DMG | **25,138,687 B** |
+| DMG SHA-256 | `c73c4b10bca3183271871ffaa4bd58d1d38186fe60eb4be4444cae71a5fc210c` |
 | `hdiutil verify` | VALID（`dmg-verify.txt`） |
 | `codesign --verify --deep --strict --verbose=2` | rc 0，valid on disk / satisfies Designated Requirement |
-| hardened runtime / timestamp | `CodeDirectory … flags=0x10000(runtime)`；`Timestamp=Dec 22, 2026 at 18:20:18` |
+| hardened runtime / timestamp | `CodeDirectory … flags=0x10000(runtime)`；`Timestamp=Dec 22, 2026 at 19:11:56` |
 | `spctl -a -vv` | **rc 3，rejected / Unnotarized Developer ID** |
+| deployment target | Info.plist=13.0；11/11 捆绑 Mach-O 的 LC_BUILD_VERSION minos=**13.0**（`app-minos.txt`） |
+| MIT / BSD 许可 | `Resources/LICENSE`（e9db8324…df818）、`LICENSE-Editroom.txt`（dd4ed477…b2f9a19）、OpenH264 LICENSE 均在签名前核对并签入 |
 
 `codesign-runtime.txt` 与逐个二进制的 `codesign-nested-runtime.txt` 只保留签名状态，不记录本机身份字符串；`spctl.txt` 的 origin 身份已脱敏。
 Developer ID 签名有效不等于公证，本轮没有取得也不声称取得 Gatekeeper 公证通过。
@@ -152,7 +154,7 @@ env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=<临时目录> TMPDIR=<临时目�
 结果（`clean-export-*.txt/json`）：
 
 - exit 0；**stdout 0 B**；stderr 只有 export 0% / 100% / exported。
-- StreamCopy，0.01 s；包内 ffprobe 可读：H.264 High 1280×720、30 fps、360 帧、12.000 s，AAC 48 kHz 双声道；
+- StreamCopy，0.02 s；包内 ffprobe 可读：H.264 High 1280×720、30 fps、360 帧、12.000 s，AAC 48 kHz 双声道；
   输出 424,162 B。
 - 该路径是无修改 remux。probe 的源流标签 `encoder=Lavc… libx264` 来自 `gen-test-media.sh` 生成的输入片源，
   StreamCopy 原样保留元数据；**它不是产品链接的 libx264**。最终 `otool` 与 FFmpeg configure/encoders 均证明包内无 x264。
@@ -171,11 +173,11 @@ env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=<临时目录> TMPDIR=<临时目�
 会话已解锁（`IOConsoleUsers` 无 `CGSSessionScreenIsLocked`），没有改锁屏或系统设置。
 仍用上述 `env -i`、临时 HOME 启动**包内** app，参数 `--new --import clip-a.mp4 --append`：
 
-- 找到该进程 PID 的 on-screen 窗口 86667，逻辑尺寸 1470×923；`screencapture -x -o -l` 成功。
+- 找到该进程 PID 86773 的 on-screen 窗口 87362，逻辑尺寸 1470×923；`screencapture -x -o -l` 成功。
 - app stdout 0 B；stderr 只有 macOS 外部终止钩子安装信息。
-- `packaged-window.jpg`（109,341 B，1200 px 宽）可见监视器真实视频帧、媒体缩略图、时间线胶片条和音频波形，
+- `packaged-window.jpg`（112,271 B，1200 px 宽）可见监视器真实视频帧、媒体缩略图、时间线胶片条和音频波形，
   证明打包后的 libav 解码路径实际工作，不只是 CLI 能打印版本。
-- 原始 PNG 482,963 B 留在外盘 `dist/verify-gui/window.png`；入库 JPEG 便于查看。截图后只结束了本任务启动的 app。
+- 原始 PNG 505,647 B 留在外盘 `dist/verify-gui/window.png`；入库 JPEG 便于查看。截图后只结束了本任务启动的 app。
 
 ## 7. 最终门禁
 

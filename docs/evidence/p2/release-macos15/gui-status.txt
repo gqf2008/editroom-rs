@@ -1,6 +1,6 @@
 status=captured real on-screen packaged app window
-pid=12270
-window_id=86667
-png_bytes=482963
-jpeg_bytes=109341
+pid=86773
+window_id=87362
+png_bytes=505647
+jpeg_bytes=112271
 app_stdout_bytes=0
