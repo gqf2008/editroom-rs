@@ -44,7 +44,7 @@
 # signing identity become <REDACTED>.
 
 set -uo pipefail
-umask 077
+umask 022
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -207,8 +207,10 @@ output_dir="$(cd "$output_dir" && pwd -P)" || exit 1
 raw_dir="$output_dir/.raw"
 rm -rf "$raw_dir" || exit 1
 mkdir -p "$raw_dir" || exit 1
+chmod 700 "$raw_dir" || exit 1
 secrets_file="$raw_dir/secrets"
 : > "$secrets_file" || exit 1
+chmod 600 "$secrets_file" || exit 1
 cleanup() {
   rm -rf "$raw_dir"
 }
