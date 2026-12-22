@@ -438,6 +438,11 @@ pub struct Workspace {
     /// Fallback for an approved close-window / quit when no window handle is
     /// known yet; every user-facing path performs the exit synchronously.
     pending_exit: Option<WindowExit>,
+    /// An external termination request (Dock Quit, logout/shutdown, another
+    /// process's `NSRunningApplication.terminate()`, `NSApp terminate:`) was
+    /// deferred with `NSTerminateLater` (issue 26): the unsaved panel is
+    /// showing and AppKit is owed exactly one `replyToApplicationShouldTerminate:`.
+    external_termination: bool,
     /// Window activation observer: coming back to the foreground triggers a
     /// background `syncFolders` (original `didBecomeActive`).
     activation_observer: Option<gpui::Subscription>,
@@ -521,6 +526,7 @@ impl Workspace {
             close_hook_installed: false,
             window_handle: None,
             pending_exit: None,
+            external_termination: false,
             activation_observer: None,
         };
         workspace.sync_settings_from_file();
@@ -748,6 +754,7 @@ impl Workspace {
                 self.ui.dialog = None;
                 self.ui.locate_folder = None;
                 self.set_text_focus_core(TextFocus::None);
+                self.reconcile_external_termination();
                 cx.notify();
             }
             UiAction::ConfirmSave => self.confirm_save(cx),
@@ -755,7 +762,7 @@ impl Workspace {
                 // Discard closes the window / quits right here: no render
                 // frame is needed, so it works while the window is minimized
                 // or occluded.
-                DiscardOutcome::Exit(exit) => Self::perform_exit(exit, window, &mut *cx),
+                DiscardOutcome::Exit(exit) => self.perform_exit_now(exit, window, &mut *cx),
                 DiscardOutcome::Action(action) => {
                     self.confirm_discard_core(action);
                     cx.notify();
@@ -763,8 +770,7 @@ impl Workspace {
                 DiscardOutcome::Nothing => cx.notify(),
             },
             UiAction::ConfirmCancel => {
-                self.ui.unsaved.cancel();
-                self.save_as_after.cancel();
+                self.cancel_unsaved_confirmation();
                 cx.notify();
             }
             UiAction::ExportStart => self.start_export_from_panel(window, cx),
@@ -1263,6 +1269,15 @@ impl Workspace {
     /// rolled back (original `discardLive`); a marker rename already
     /// committed when its panel closed just above.
     pub(crate) fn switch_tab(&mut self, index: usize) {
+        self.switch_tab_core(index);
+        self.reconcile_external_termination();
+    }
+
+    /// The tab-switch body without the external-termination safety net:
+    /// `request_exit_core` picks the next dirty tab with it and sets the
+    /// quit prompt right after, so an internal exit switch must not answer
+    /// a deferred external termination NO in between.
+    fn switch_tab_core(&mut self, index: usize) {
         if index == self.active_tab || index >= self.tabs.len() {
             return;
         }
@@ -1596,6 +1611,11 @@ impl Workspace {
                 self.active_tab -= 1;
             }
         }
+        // Closing the active tab dropped its pending prompt (and armed
+        // continuation) above: answer a deferred external termination NO so
+        // AppKit never waits on a dropped panel (the render safety net would
+        // not run while the window is occluded).
+        self.reconcile_external_termination();
         true
     }
 
@@ -1662,6 +1682,7 @@ impl Workspace {
                 .ui
                 .unsaved
                 .request(PendingAction::CloseTabId(tab_id), true);
+            self.reconcile_external_termination();
         } else {
             self.close_tab_by_id_core(tab_id);
         }
@@ -1699,6 +1720,7 @@ impl Workspace {
                 .ui
                 .unsaved
                 .request(PendingAction::CloseOthers(keep_id), true);
+            self.reconcile_external_termination();
             return;
         }
         // Every other tab is clean: close them from the end, then activate
@@ -3014,6 +3036,7 @@ impl Workspace {
                 // A fresh, ordinary Save As starts without a pending action.
                 self.close_popups_core();
                 self.save_as_after.cancel();
+                self.reconcile_external_termination();
                 let text = self
                     .backend
                     .with(|backend| backend.project_path())
@@ -3330,6 +3353,7 @@ impl Workspace {
             DialogKind::SaveAs => {
                 if raw.is_empty() {
                     self.save_as_after.cancel();
+                    self.reconcile_external_termination();
                     self.set_toast(i18n::t(Key::StatusSaveCancelled));
                     return;
                 }
@@ -3440,6 +3464,9 @@ impl Workspace {
                 self.save_as_after.cancel();
             }
         }
+        // A new prompt may have replaced a pending external quit: answer
+        // AppKit NO if nothing is left that will resume it.
+        self.reconcile_external_termination();
     }
 
     fn perform_pending_core(&mut self, action: PendingAction) {
@@ -3524,12 +3551,38 @@ impl Workspace {
 
     /// Performs an approved exit immediately through the platform window /
     /// app. No render frame is needed, so a minimized, hidden or fully
-    /// occluded window still closes / the app still quits.
-    fn perform_exit(exit: WindowExit, window: &mut Window, app: &mut App) {
+    /// occluded window still closes / the app still quits. `external` marks
+    /// an exit that answers a deferred external termination (`NSTerminateLater`):
+    /// AppKit's reply is sent instead of a second `NSApp terminate:`.
+    fn perform_exit(exit: WindowExit, external: bool, window: &mut Window, app: &mut App) {
         match exit {
             WindowExit::Close => window.remove_window(),
-            WindowExit::Quit => crate::quit_app(app),
+            WindowExit::Quit => {
+                if external {
+                    crate::quit_after_external_termination(app);
+                } else {
+                    crate::quit_app(app);
+                }
+            }
         }
+    }
+
+    /// Takes the external-termination flag for an exit about to run: only a
+    /// Quit consumes it, a Close leaves it alone.
+    fn take_external_termination(&mut self, exit: WindowExit) -> bool {
+        if exit == WindowExit::Quit && self.external_termination {
+            self.external_termination = false;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Performs an approved exit now, routing an external termination through
+    /// AppKit's reply (see `perform_exit`).
+    fn perform_exit_now(&mut self, exit: WindowExit, window: &mut Window, app: &mut App) {
+        let external = self.take_external_termination(exit);
+        Self::perform_exit(exit, external, window, app);
     }
 
     /// Performs an approved exit from a context without a `Window` in hand
@@ -3537,13 +3590,21 @@ impl Workspace {
     /// directly. Returns false when no handle is known yet (the caller falls
     /// back to `pending_exit` on the next render).
     fn perform_exit_from_context(&mut self, exit: WindowExit, cx: &mut Context<Self>) -> bool {
+        let external = exit == WindowExit::Quit && self.external_termination;
         if let Some(handle) = self.window_handle
             && handle
-                .update(cx, |_, window, app| Self::perform_exit(exit, window, app))
+                .update(cx, |_, window, app| {
+                    Self::perform_exit(exit, external, window, app)
+                })
                 .is_ok()
         {
+            if external {
+                self.external_termination = false;
+            }
             return true;
         }
+        // No window handle yet: the render fallback performs the exit and
+        // takes `external_termination` then.
         self.pending_exit = Some(exit);
         false
     }
@@ -3561,7 +3622,7 @@ impl Workspace {
             ExitStep::Proceed => Some(exit),
             ExitStep::Confirm(tab) => {
                 if tab != self.active_tab {
-                    self.switch_tab(tab);
+                    self.switch_tab_core(tab);
                 }
                 // The panel is now up for this tab; Save / Discard resume
                 // the exit, Cancel leaves the window and the edits alone.
@@ -3574,6 +3635,76 @@ impl Workspace {
                 None
             }
         }
+    }
+
+    /// Decides an external termination request (Dock Quit, logout/shutdown,
+    /// `NSApp terminate:`, another process's `terminate()`): `false` lets
+    /// AppKit terminate now (nothing is dirty); `true` defers it
+    /// (`NSTerminateLater`) and raises the same Save / Discard / Cancel panel
+    /// as ⌘Q, on the tab `plan_exit` picks and replacing any prompt that was
+    /// open (the quit request came last). Pure of GPUI so it is unit tested.
+    pub(crate) fn begin_external_termination_core(&mut self) -> bool {
+        if self.dirty_tabs().is_empty() {
+            // Nothing to lose: let AppKit terminate now. A stale prompt with
+            // no dirty tab is dropped.
+            if self.ui.unsaved.is_open() {
+                self.ui.unsaved.cancel();
+                self.save_as_after.cancel();
+            }
+            return false;
+        }
+        match self.request_exit_core(PendingAction::QuitApp) {
+            None => {
+                self.external_termination = true;
+                true
+            }
+            Some(_) => false,
+        }
+    }
+
+    /// The GPUI side of an external termination request (main thread): see
+    /// `begin_external_termination_core`.
+    pub(crate) fn begin_external_termination(&mut self, cx: &mut Context<Self>) -> bool {
+        let defer = self.begin_external_termination_core();
+        cx.notify();
+        defer
+    }
+
+    /// Answers a deferred external termination with NO: the quit was cancelled
+    /// or superseded, the window and edits stay.
+    fn abandon_external_termination(&mut self) {
+        if !self.external_termination {
+            return;
+        }
+        self.external_termination = false;
+        if !editroom_platform::reply_macos_termination(false) {
+            eprintln!("editroom-app: external termination reply ignored: no pending request");
+        }
+    }
+
+    /// Cancels the unsaved panel's pending request (Cancel button / Escape);
+    /// a deferred external termination is answered NO.
+    fn cancel_unsaved_confirmation(&mut self) {
+        self.ui.unsaved.cancel();
+        self.save_as_after.cancel();
+        self.abandon_external_termination();
+    }
+
+    /// Safety net for a deferred external termination whose flow was dropped
+    /// without an exit (a prompt replaced or cancelled elsewhere, a tab
+    /// switch, an aborted Save As): AppKit is owed exactly one reply, so when
+    /// no quit prompt is pending and no save continuation is armed, answer NO
+    /// rather than leaving `NSTerminateLater` unanswered forever.
+    fn reconcile_external_termination(&mut self) {
+        if !self.external_termination || self.pending_exit.is_some() {
+            return;
+        }
+        let pending_quit = matches!(self.ui.unsaved.pending(), Some(PendingAction::QuitApp));
+        if pending_quit || self.save_as_after.is_armed() {
+            return;
+        }
+        eprintln!("editroom-app: external termination flow was dropped; cancelling the quit");
+        self.abandon_external_termination();
     }
 
     /// After the panel's Save completed on the active tab: re-plan the exit
@@ -3637,7 +3768,7 @@ impl Workspace {
             return;
         }
         match self.request_exit_core(PendingAction::QuitApp) {
-            Some(exit) => Self::perform_exit(exit, window, &mut *cx),
+            Some(exit) => self.perform_exit_now(exit, window, &mut *cx),
             None => cx.notify(),
         }
     }
@@ -3829,7 +3960,7 @@ impl Workspace {
                     // passes neither: park the exit in `pending_exit` so the
                     // next render performs it.
                     DiscardOutcome::Exit(exit) => match (window, app) {
-                        (Some(window), Some(app)) => Self::perform_exit(exit, window, app),
+                        (Some(window), Some(app)) => self.perform_exit_now(exit, window, app),
                         _ => self.pending_exit = Some(exit),
                     },
                     DiscardOutcome::Action(action) => self.confirm_discard_core(action),
@@ -3839,7 +3970,7 @@ impl Workspace {
             }
             match keystroke.key.as_str() {
                 "escape" => {
-                    self.ui.unsaved.cancel();
+                    self.cancel_unsaved_confirmation();
                 }
                 "enter" => self.confirm_save_core(),
                 _ => {}
@@ -3979,6 +4110,7 @@ impl Workspace {
                 } else if self.ui.export_open && target == TextFocus::ExportPath {
                     self.ui.export_open = false;
                 }
+                self.reconcile_external_termination();
                 self.ui.settings_edit = None;
                 self.set_text_focus_core(TextFocus::None);
                 true
@@ -6938,8 +7070,12 @@ impl Render for Workspace {
         // Fallback for an approved close-window / quit when no window handle
         // was known yet (every user-facing path performs the exit at once).
         if let Some(exit) = self.pending_exit.take() {
-            Self::perform_exit(exit, window, &mut *cx);
+            self.perform_exit_now(exit, window, &mut *cx);
         }
+        // Safety net for a deferred external termination (issue 26): every
+        // `NSTerminateLater` is owed exactly one reply. Placed after the
+        // pending exit so an exit about to run still consumes its flag.
+        self.reconcile_external_termination();
         // The red button goes through `windowShouldClose:` → our unsaved
         // flow: dirty projects refuse the close and raise the panel; clean
         // ones close normally (and the last window closing quits the app).
@@ -11546,6 +11682,9 @@ pub(crate) fn clear_transient_ui(ui: &mut UiState) {
         *bounds = None;
     }
     ui.settings_edit = None;
+    // The Workspace callers (`switch_tab` / `remove_tab_at`) run
+    // `reconcile_external_termination` right after this: a cancelled quit
+    // prompt must answer a deferred external termination NO.
     ui.unsaved.cancel();
     // Library/track-header transient editors and menus (issue 36): the
     // per-tab `media_folder` view state is deliberately kept, like zoom.
@@ -11726,6 +11865,7 @@ mod tests {
             close_hook_installed: false,
             window_handle: None,
             pending_exit: None,
+            external_termination: false,
             activation_observer: None,
         }
     }
@@ -12181,6 +12321,7 @@ mod tests {
             close_hook_installed: false,
             window_handle: None,
             pending_exit: None,
+            external_termination: false,
             activation_observer: None,
         }
     }
@@ -13489,6 +13630,195 @@ mod tests {
         assert!(!ws.ui.viewer_zoom_menu_open);
     }
 
+    // ---- external termination (issue 26) --------------------------------
+
+    #[test]
+    fn clean_external_termination_lets_appkit_terminate_without_a_panel() {
+        let mut ws = exit_workspace(&[false], 0);
+        assert!(!ws.begin_external_termination_core());
+        assert!(!ws.external_termination);
+        assert!(!ws.ui.unsaved.is_open());
+
+        // A stale prompt on a clean project is dropped and the quit proceeds.
+        let mut ws = exit_workspace(&[false], 0);
+        let _ = ws.ui.unsaved.request(PendingAction::NewProject, true);
+        assert!(!ws.begin_external_termination_core());
+        assert!(!ws.ui.unsaved.is_open());
+        assert!(!ws.external_termination);
+    }
+
+    #[test]
+    fn dirty_external_termination_defers_and_raises_the_quit_panel() {
+        let mut ws = exit_workspace(&[true], 0);
+        assert!(ws.begin_external_termination_core());
+        assert!(ws.external_termination);
+        assert_eq!(ws.ui.unsaved.pending(), Some(&PendingAction::QuitApp));
+
+        // The multi-tab rule matches ⌘Q: an inactive dirty tab is switched to
+        // and asked first; nothing is lost or silently closed.
+        let mut ws = exit_workspace(&[false, true], 0);
+        assert!(ws.begin_external_termination_core());
+        assert!(ws.external_termination);
+        assert_eq!(ws.active_tab, 1, "switched to the dirty tab");
+        assert_eq!(ws.ui.unsaved.pending(), Some(&PendingAction::QuitApp));
+    }
+
+    #[test]
+    fn external_termination_replaces_an_open_prompt_with_the_quit_question() {
+        // The user had an "Open Project" prompt open when Dock Quit arrived:
+        // the quit came last, so the same panel now asks about quitting.
+        let mut ws = exit_workspace(&[true], 0);
+        let _ = ws
+            .ui
+            .unsaved
+            .request(PendingAction::OpenProject("/tmp/b.room".into()), true);
+        assert!(ws.begin_external_termination_core());
+        assert_eq!(ws.ui.unsaved.pending(), Some(&PendingAction::QuitApp));
+        assert!(ws.external_termination);
+    }
+
+    #[test]
+    fn cancel_answers_a_deferred_external_termination_with_no() {
+        let mut ws = exit_workspace(&[true], 0);
+        assert!(ws.begin_external_termination_core());
+        ws.cancel_unsaved_confirmation();
+        assert!(!ws.ui.unsaved.is_open());
+        assert!(!ws.external_termination, "the reply was sent once");
+        assert!(!ws.save_as_after.is_armed());
+    }
+
+    #[test]
+    fn discard_and_save_resolutions_consume_the_external_flag_on_quit() {
+        // Discard: the exit is Quit and takes the external flag exactly once.
+        let mut ws = exit_workspace(&[true], 0);
+        assert!(ws.begin_external_termination_core());
+        assert_eq!(ws.discard_pending(), DiscardOutcome::Exit(WindowExit::Quit));
+        assert!(
+            ws.take_external_termination(WindowExit::Quit),
+            "the approved quit answers AppKit"
+        );
+        assert!(!ws.external_termination);
+        assert!(!ws.take_external_termination(WindowExit::Quit));
+
+        // A Close exit never consumes the external flag (it is not AppKit's
+        // quit); only Quit does.
+        let mut ws = exit_workspace(&[true], 0);
+        assert!(ws.begin_external_termination_core());
+        assert!(!ws.take_external_termination(WindowExit::Close));
+        assert!(ws.external_termination);
+
+        // Save: the pending action handed to Save is the quit; the flag
+        // stays until the save continuation actually exits.
+        let mut ws = exit_workspace(&[true], 0);
+        assert!(ws.begin_external_termination_core());
+        let action = ws.ui.unsaved.save().expect("pending action");
+        assert_eq!(action, PendingAction::QuitApp);
+        assert!(ws.external_termination);
+        let binding = ws.current_binding();
+        ws.save_as_after.arm(action, binding);
+        // A save in flight / Save As dialog keeps the deferred request alive:
+        // the safety net must not cancel it.
+        ws.reconcile_external_termination();
+        assert!(ws.external_termination);
+        // Once the save is clean the exit would run through
+        // `take_external_termination`; simulate that hand-off.
+        let action = ws.save_as_after.take_after_save(binding).expect("armed");
+        assert_eq!(action, PendingAction::QuitApp);
+        assert!(ws.take_external_termination(WindowExit::Quit));
+        ws.reconcile_external_termination();
+        assert!(!ws.external_termination);
+    }
+
+    #[test]
+    fn dropped_external_termination_flow_is_answered_no_by_the_safety_net() {
+        // A tab switch / a replaced prompt / a cancelled Save As can cancel
+        // the panel without an exit: the safety net answers AppKit NO so no
+        // NSTerminateLater is left unanswered.
+        let mut ws = exit_workspace(&[true], 0);
+        assert!(ws.begin_external_termination_core());
+        ws.ui.unsaved.cancel(); // e.g. clear_transient_ui on a tab switch
+        assert!(ws.external_termination);
+        ws.reconcile_external_termination();
+        assert!(!ws.external_termination);
+        assert!(!ws.ui.unsaved.is_open());
+
+        // A prompt replaced by another request (Open/New/Close tab) cancels
+        // the deferred quit right away, not left hanging.
+        let mut ws = exit_workspace(&[true], 0);
+        assert!(ws.begin_external_termination_core());
+        ws.request_action_core(PendingAction::NewProject);
+        assert!(!ws.external_termination);
+        assert_eq!(ws.ui.unsaved.pending(), Some(&PendingAction::NewProject));
+
+        // An armed Save As continuation keeps the deferred quit alive even
+        // with no panel open (the dialog is up or the save is in flight).
+        let mut ws = exit_workspace(&[true], 0);
+        assert!(ws.begin_external_termination_core());
+        let action = ws.ui.unsaved.save().expect("pending action");
+        let binding = ws.current_binding();
+        ws.save_as_after.arm(action, binding);
+        ws.reconcile_external_termination();
+        assert!(ws.external_termination, "Save As still pending");
+        ws.save_as_after.cancel();
+        ws.reconcile_external_termination();
+        assert!(!ws.external_termination, "aborted Save As cancels the quit");
+    }
+
+    #[test]
+    fn external_termination_is_answered_no_when_a_tab_switch_drops_the_panel() {
+        // The panel is open on the external quit (NSTerminateLater) and the
+        // user switches tabs: the prompt is dropped by the switch, so the
+        // reply NO must be sent right away (no render may run while the
+        // window is minimized/occluded).
+        let mut ws = exit_workspace(&[true, false], 0);
+        assert!(ws.begin_external_termination_core());
+        assert!(ws.external_termination);
+        assert_eq!(ws.ui.unsaved.pending(), Some(&PendingAction::QuitApp));
+        ws.switch_tab(1);
+        assert_eq!(ws.active_tab, 1);
+        assert!(!ws.ui.unsaved.is_open());
+        assert!(
+            !ws.external_termination,
+            "the deferred reply was answered NO by the switch"
+        );
+    }
+
+    #[test]
+    fn external_termination_is_answered_no_when_closing_the_active_tab_drops_the_panel() {
+        let mut ws = exit_workspace(&[true, false], 0);
+        assert!(ws.begin_external_termination_core());
+        assert!(ws.external_termination);
+        ws.close_active_tab();
+        assert_eq!(ws.tabs.len(), 1);
+        assert!(!ws.ui.unsaved.is_open());
+        assert!(
+            !ws.external_termination,
+            "closing the tab answered the deferred reply NO"
+        );
+    }
+
+    #[test]
+    fn internal_exit_tab_switch_keeps_the_deferred_external_reply() {
+        // Multi-tab external quit: Save on tab 0 completes, re-planning moves
+        // to dirty tab 1 (`switch_tab_core`) and raises the quit prompt there.
+        // That internal switch must not cancel the deferred AppKit reply.
+        let mut ws = exit_workspace(&[true, true], 0);
+        assert!(ws.begin_external_termination_core());
+        assert!(ws.external_termination);
+        let action = ws.ui.unsaved.save().expect("pending action");
+        assert_eq!(action, PendingAction::QuitApp);
+        // Tab 0 was saved (its backend is clean now): the Saved continuation
+        // re-plans the quit across every tab.
+        ws.backend = exit_probe(false);
+        assert_eq!(ws.request_exit_core(PendingAction::QuitApp), None);
+        assert_eq!(ws.active_tab, 1, "moved to the next dirty tab");
+        assert_eq!(ws.ui.unsaved.pending(), Some(&PendingAction::QuitApp));
+        assert!(
+            ws.external_termination,
+            "the internal exit switch keeps the external reply pending"
+        );
+    }
+
     #[test]
     fn raising_the_exit_panel_cancels_an_armed_save_as_continuation() {
         let mut ws = exit_workspace(&[true], 0);
@@ -13560,6 +13890,7 @@ mod tests {
             close_hook_installed: false,
             window_handle: None,
             pending_exit: None,
+            external_termination: false,
             activation_observer: None,
         };
         (ws, ids)

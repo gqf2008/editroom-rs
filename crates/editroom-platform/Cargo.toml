@@ -16,7 +16,11 @@ path = "src/lib.rs"
 # gpui_platform_macos 0.3.0 (objc2 0.6.5, objc2-app-kit 0.3.2,
 # objc2-foundation 0.3.2) and cpal — no new download; MIT / Apache-2.0.
 # Features are limited to NSApplication/NSImage (NSResponder is the NSApplication
-# superclass the bindings gate it on) and NSData/NSObject.
+# superclass the bindings gate it on) and NSData/NSObject. NSApplication also
+# carries `replyToApplicationShouldTerminate:` and the termination-reply
+# constants used by the `applicationShouldTerminate:` runtime hook
+# (issue 26); the hook itself only uses `class_addMethod` from objc2's
+# runtime/ffi, no extra crate.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSApplication", "NSImage", "NSResponder"] }

@@ -1,0 +1,4 @@
+editroom-app: opening /Volumes/DataExt/tmp/appquit14/runs/t2.room
+editroom-app: macOS external termination hook installed (applicationShouldTerminate:)
+2026-12-22 16:53:03.277 editroom-app[39969:150656212] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+2026-12-22 16:53:03.279 editroom-app[39969:150656212] error messaging the mach port for IMKCFRunLoopWakeUpReliable

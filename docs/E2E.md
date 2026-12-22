@@ -63,9 +63,12 @@ cargo build -p editroom-app --features evidence -j 4
   （原版 “Don't Save” 的 keyEquivalent；有焦点文本框或路径对话框时不抢占键盘）；
   干净的工程直接关窗/退出（最后一个窗口关闭后进程退出）。退出在拿到窗口/App 的路径上同步执行
   （不依赖下一帧渲染），窗口最小化/隐藏/被遮挡时 ⌘Q 与 Quit 菜单仍走未保存面板并退出。
-  已知限制：GPUI 0.3.0 的 macOS 平台没有实现 `applicationShouldTerminate:`，Dock 菜单 Quit、注销/关机等
-  外部 `NSApp terminate:` 路径既不经过 `windowShouldClose:` 也不经过 `Quit` action，会绕过未保存面板
-  （本分支之前也是如此）；应用内的红按钮、⌘Q 与 Quit 菜单走未保存面板。
+  外部终止（Dock Quit、注销/关机、别的进程的 `NSRunningApplication.terminate()`、`NSApp terminate:`）也走同一未保存面板
+  （issue 26，D-020）：`editroom-platform` 在运行时给 GPUI 的 app delegate 类补 `applicationShouldTerminate:`，
+  干净工程 `NSTerminateNow` 直接退出，脏工程 `NSTerminateLater` 并弹同样的 Save / Discard / Cancel 面板，
+  Cancel 回 `replyToApplicationShouldTerminate:NO` 留窗，Save/Discard 批准后回 YES 让 AppKit 完成终止；应用自己
+  `quit_app` 发起的终止用一次性标志直通，不会二次询问。真窗口证据见 `docs/evidence/p2/appquit14/REPORT.md`；
+  该钩子依赖 GPUI 0.3.0 的 delegate 形态（升级需复核），非 macOS 未做对应拦截。
 
 `scripts/e2e-p2.sh` 封装了上述流程（生成 320×180 测试片源 → 构建 evidence 版 →
 跑 89 步脚本 → ffprobe/ebur128 校验导出 → 截图数量校验）：
