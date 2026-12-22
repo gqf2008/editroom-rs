@@ -1,0 +1,2 @@
+/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom-0.1.0-macos-arm64.dmg: rejected (the code is valid but does not seem to be an app)
+origin=<REDACTED>

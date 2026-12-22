@@ -1,0 +1,52 @@
+{
+  "submissions": [
+    {
+      "step": "manual-1-original-dmg-unsigned",
+      "status": "Accepted",
+      "id": "c4e0ff99-cfbd-4b30-87da-9982172a60bf",
+      "message": "Processing complete"
+    },
+    {
+      "step": "manual-2-dmg-rebuilt-with-stapled-app",
+      "status": "Accepted",
+      "id": "d34d0209-d67a-4812-8419-1f1a267efb8b",
+      "message": "Processing complete"
+    },
+    {
+      "step": "manual-3-dmg-signed",
+      "status": "Accepted",
+      "id": "dd4b851e-b0f8-4a12-b428-c8e134a11770",
+      "message": "Processing complete"
+    },
+    {
+      "step": "script-attempt-1-dmg-with-unstapled-app",
+      "status": "Accepted",
+      "id": "5ae67a1e-a670-463c-a7bb-353f15332b36",
+      "message": "Processing complete"
+    },
+    {
+      "step": "script-v1-1-dmg-with-unstapled-app",
+      "status": "Accepted",
+      "id": "62a9dc0d-b882-4c28-8393-20277834b06d",
+      "message": "Processing complete"
+    },
+    {
+      "step": "script-v1-2-dmg-with-stapled-app",
+      "status": "Accepted",
+      "id": "79d2176d-20d0-44c3-b523-d49833ae2438",
+      "message": "Processing complete"
+    },
+    {
+      "step": "script-v2-1-dmg-with-unstapled-app",
+      "status": "Accepted",
+      "id": "37c8196e-1818-4422-b167-3540d6806a91",
+      "message": "Processing complete"
+    },
+    {
+      "step": "script-v2-2-dmg-with-stapled-app",
+      "status": "Accepted",
+      "id": "3b46418d-82db-47aa-87b1-cf1173f90e66",
+      "message": "Processing complete"
+    }
+  ]
+}

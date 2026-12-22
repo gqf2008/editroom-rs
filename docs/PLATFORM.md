@@ -8,7 +8,7 @@
 
 | 平台 | 构建 | 测试 | clippy / fmt | 开窗 / 冒烟 | 打包 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- |
-| **macOS**（Apple M4，Darwin 27.2.0，Rust 1.100.0，FFmpeg 8.1） | ✅ 已验证 | ✅ 已验证 | ✅ 已验证 | ✅ `scripts/smoke.sh` 离屏渲染（P1 + P2 重跑） | ✅ 自包含 LGPL FFmpeg 8.1.4 app/DMG；Developer ID hardened runtime（未公证） | 基线平台 |
+| **macOS**（Apple M4，Darwin 27.2.0，Rust 1.100.0，FFmpeg 8.1） | ✅ 已验证 | ✅ 已验证 | ✅ 已验证 | ✅ `scripts/smoke.sh` 离屏渲染（P1 + P2 重跑） | ✅ 自包含 LGPL FFmpeg 8.1.4 app/DMG；Developer ID hardened runtime；**已公证 + staple**（`notarize16`，app 与签名 DMG 均 `source=Notarized Developer ID`） | 基线平台 |
 | **Linux**（colima VM + Ubuntu 24.04 arm64 容器，glibc 2.39，Rust 1.100.0，自建 FFmpeg 8.1.4 LGPL，2026-12-22 `release-linux15` 复核修订） | ✅ 已验证（`ldd` 无缺失、无 GPL 库；release 构建通过；暂存副本 `strip --strip-debug`） | ⚠ 上次全量 Linux 容器门禁 **1034 passed / 0 failed**（2026-12-19；本次未重跑全量 Linux 测试；macOS 1493 passed / 0 failed） | ✅ fmt / clippy / clippy-evidence（同上历史轮；本次 macOS 10 项全 0） | ✅ `scripts/smoke.sh` X11 抓新窗口（YMAX=235）；Wayland headless cage 截图非空白；weston 无 `wl_seat` | ✅ `package-linux.sh`：**34,272,979 B** tar.gz；23 库含 OpenH264；8 个许可/来源文件；CLI `$ORIGIN/../lib` 与库 `$ORIGIN` RUNPATH；干净无 FFmpeg Ubuntu 中直接 CLI、AppRun 导出、强制 libopenh264 重编码全过；AppImage 未产出 | 见 §3.2，证据 `docs/evidence/p2/release-linux15/`；历史 `wave4-platform/` |
 | **Linux**（Ubuntu 22.04 真机，Rust 1.100.0，FFmpeg CLI 4.4.2） | ❌ 缺系统开发库（`ffmpeg-sys-next` 找不到 `libavutil.pc`） | ❌ 同构建；`editroom-project` 58 个测试 ✅ | fmt ✅；clippy ❌（`alsa-sys` 找不到 `alsa.pc`） | ❌ 构建失败，未到 Xvfb | ⚠ 脚本在 172 上跑到 `cargo build` 失败（exit 101），未产出 AppDir | 环境阻塞，见 §1 |
 | **Windows**（`x86_64-pc-windows-msvc` / 交叉 `x86_64-pc-windows-gnu`） | ⚠ 仅配置/交叉 check（`cargo metadata`；`editroom-project`、`editroom-audio`、`editroom-settings` 的 windows-gnu `cargo check` ✅；另用临时交叉检查 crate 对改动的 `sysinfo.rs`/`util.rs`/`history.rs`/`ffmpeg.rs`/整个 `editroom-analysis` 做了 windows-gnu `cargo check` ✅；`editroom-app` 仍停缺 Windows FFmpeg 前缀；见 §2.4/§2.5） | ❌ 未验证（**未在 Windows 实机验证**） | ❌ 未验证 | ❌ 未验证 | ⚠ `package-windows.ps1` 已补严格自包含预检、全部 FFmpeg bin DLL/CLI、许可/NOTICE、SHA256 清单；仍是未运行草稿，实机清单见 `docs/WINDOWS-VALIDATION.md` | 见 §2（**全部未在 Windows 实机验证**） |
@@ -267,7 +267,7 @@ sudo apt-get install -y \
 
 ## 3. 打包
 
-### 3.1 macOS：自包含 LGPL FFmpeg + Developer ID 签名（未公证）
+### 3.1 macOS：自包含 LGPL FFmpeg + Developer ID 签名、公证与装订
 
 ```bash
 # 1. 固定版本源码、自建 LGPL-only 共享库与 ffmpeg/ffprobe（外盘）。
@@ -315,18 +315,37 @@ SHA-256 `c73c4b10bca3183271871ffaa4bd58d1d38186fe60eb4be4444cae71a5fc210c`；`hd
 Info.plist 的 min 为 13.0，主程序/CLI/8 个 dylib 共 **11/11** Mach-O 实测 `minos=13.0`；
 `Resources/LICENSE`、`LICENSE-Editroom.txt` 与 OpenH264 BSD 许可均非空且在签名前。
 `codesign --verify --deep --strict` rc 0，CodeDirectory 含 `runtime` 且有 secure timestamp（19:11:56）；
-`spctl -a -vv` rc **3 / Unnotarized Developer ID**（如实保留，未声称公证）。
+`spctl -a -vv` rc **3 / Unnotarized Developer ID**（当时；如实保留，未声称公证）。
 `scripts/package-macos.sh --selftest` 的参数缺值/空值负向测试通过，GPL 前缀与缺 OpenH264 许可也按预期失败。隔离导出 rc 0、stdout 0 B，
 包内 OpenH264 与 VideoToolbox 各编码 1 秒/30 帧成功；解锁会话中包内 app 真窗口完成解码绘制。
 完整命令、原始 `otool` / buildconf / codesign / spctl / DMG / 导出与窗口证据见
 [`docs/evidence/p2/release-macos15/REPORT.md`](evidence/p2/release-macos15/REPORT.md)。
-**边界**：这是本机 arm64 上的自包含包；Developer ID 签名不等于公证。隔离环境仍在同一台开发机，
+**边界**：这是本机 arm64 上的自包含包；`release-macos15` 的 Developer ID 签名本身不等于公证。隔离环境仍在同一台开发机，
 不能替代一台从未安装 Homebrew 的实体 Mac；未做 x86_64 包、Linux/Windows 改动或对外发布。
 
-后续手工公证（**本轮未执行；须 Owner 逐次授权**）可在凭据已由人类配置到钥匙串 profile 后，
-对实际 DMG 依次运行：`xcrun notarytool submit "$dmg" --keychain-profile "sqb-private" --wait`、
-`xcrun stapler staple "$dmg"`、`xcrun stapler validate "$dmg"`；再对挂载出来的 app 做 `spctl -a -vv`。
-凭据只从钥匙串读取，不写进脚本、命令行或日志。
+**公证与装订（2026-12-22，`team/notarize16`，Owner 授权；证据
+[`docs/evidence/p2/notarize16/REPORT.md`](evidence/p2/notarize16/REPORT.md)）**：
+工具是独立脚本 `scripts/notarize-macos.sh`（`scripts/package-macos.sh` 默认流程不变，仍不上传、不公证；
+公证上传只在显式调用该脚本时发生）。脚本用 `--identity` 给 DMG 加 Developer ID 签名（未签名 DMG 会被
+`spctl` 判 `rejected / no usable signature`），凭据从 `--apple-id-file`/`--team-id-file`/`--password-file`
+（或 `NOTARY_*_FILE` 环境变量）或 `--keychain-profile` 读取，绝不打印；日志全部脱敏；失败退出非 0。
+流程：提交 DMG → Accepted 后 staple DMG 与 app → 用 stapled app 重建 DMG → 重新签名并再次提交 → staple 最终 DMG →
+`stapler validate`、`spctl`、`codesign`、`hdiutil` 全部检查。`--preflight` 仅做本地检查、`--selftest` 做参数与脱敏自测。
+
+```bash
+scripts/notarize-macos.sh   --dmg "$CARGO_TARGET_DIR/dist/Editroom-0.1.0-macos-arm64.dmg"   --app "$CARGO_TARGET_DIR/dist/Editroom.app"   --identity "$MACOS_DEVELOPER_ID_APPLICATION"   --apple-id-file <file> --team-id-file <file> --password-file <file>
+```
+
+实际结果：两次提交均 `Accepted`（`37c8196e-1818-4422-b167-3540d6806a91` 与
+`3b46418d-82db-47aa-87b1-cf1173f90e66`）；最终 DMG **25,151,708 B**，SHA-256
+`4ed63b8523a54d7e46d6747175f44c330fae1320fc94c6035b597afed8e08158`；app 与 DMG 的 `stapler validate` rc 0，
+`codesign --verify --deep --strict` rc 0，`hdiutil verify` rc 0，
+`spctl -a -vv -t exec Editroom.app` → `accepted` / `source=Notarized Developer ID`，
+`spctl -a -t open --context context:primary-signature -v <dmg>` → `accepted` / `source=Notarized Developer ID`
+（不带 `-t open` 的 `spctl -a -vv <dmg>` 对磁盘映像返回「not an app」，属预期）。从 DMG 挂载拷出的 app 再次通过
+`validate`/`spctl`/`codesign`，隔离 `env -i` 导出 rc 0（stdout 0 B，424,162 B，h264 1280×720 + aac 12 s）。
+没有创建或复用钥匙串 profile，没有改系统设置；没有在第二台干净 Mac 上做带 quarantine 的断网双击实测，
+也没有 macOS 13 真机或 x86_64 包 —— 见 `REPORT.md` §5。
 
 ### 3.2 Linux：`scripts/package-linux.sh` + AppImage
 
@@ -548,7 +567,8 @@ MP4/WAV 导出，并保存日志、截图与结果模板。逐项步骤见
   `GetProcessTimes` FFI、`taskkill /T /F`、`%USERPROFILE%`/`%LOCALAPPDATA%` 路径只有 windows-gnu
   `cargo check` 与宿主机单测。
 - macOS：自包含包已在同机 `env -i` 下完成 headless 导出、两种 H.264 编码与真窗口解码；
-  **未公证**（spctl 为 Unnotarized Developer ID），未在从未安装 Homebrew 的实体 Mac 或 x86_64 上验证；
+  **已公证并 staple**（2026-12-22 `notarize16`：app 与签名 DMG 均 `source=Notarized Developer ID`），
+  但未在第二台干净的实体 Mac 上做带 quarantine 的断网双击实测，未在从未安装 Homebrew 的实体 Mac 或 x86_64 上验证；
   FFmpeg/OpenH264/图标的许可与源码提供文本已随包，macOS 13+（minos=13.0）为声明最低版本但只在 macOS 27.2.1 arm64 上验证；
   外部终止钩子的问题见 §3.5（Dock 图标 Quit / 注销 / 关机的字面路径未执行，只验证了同一 AppleEvent 的
   `NSRunningApplication.terminate()`；外部终止下未命名工程 Save As 与多标签逐个 Save 未真窗口覆盖）。
@@ -558,7 +578,7 @@ MP4/WAV 导出，并保存日志、截图与结果模板。逐项步骤见
   获取信息、23 个随包库的第三方 notices，以及 `third-party/<pkg>/copyright` 全文（15 个 Ubuntu 包）+ `third-party/INDEX.txt`
   （23 行：16 个 dpkg 系统库映射到 15 包、7 个 FFmpeg 源码构建库指向 FFmpeg 文本；原件/哈希见
   `docs/evidence/p2/linux-polish16/`）；macOS 包已自带 LGPL FFmpeg 许可与源码提供说明
-  （未公证）；Windows 发布包仍未实机验证；OpenH264 专利条款、Linux 全量 Rust 依赖声明与最终法律
+  并已完成公证/装订（`notarize16`）；Windows 发布包仍未实机验证；OpenH264 专利条款、Linux 全量 Rust 依赖声明与最终法律
   审核仍需发布前确认（Ubuntu copyright 文件是各包上游许可声明的打包来源，不替代法务结论）。
 - 跨路遗留（非本路文件）：`content.rs` 脚本 `cmd` 键在非 macOS 不匹配、`editor.rs`/`scrub.rs` 无声卡关开关不重置、
   `render` 的两个私有 `ffprobe_path` 不认 `.exe`、`editroom-settings::path` 的 home 解析私有。
