@@ -465,6 +465,13 @@ enum DiscardOutcome {
     Nothing,
 }
 
+/// Pointer travel (points) above which a press/release on the focused caption
+/// text field is a drag rather than a click: GPUI's div click synthesis uses
+/// the same 2 pt `DRAG_THRESHOLD` (gpui-0.3.0 `elements/div.rs`). The focused
+/// click listener ignores moved clicks so double/triple-click drags keep
+/// their extended selection.
+const CAPTION_CLICK_DRAG_THRESHOLD: f32 = 2.0;
+
 impl Workspace {
     pub fn new(backend: BackendHandle, ui: UiState, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
@@ -2036,6 +2043,13 @@ impl Workspace {
     /// early-returned there, losing the word selection). Uses the focused
     /// field's cursor-following window. A single click is a no-op; a missing
     /// seed still focuses like the old action.
+    ///
+    /// A click whose press/release moved farther than
+    /// [`CAPTION_CLICK_DRAG_THRESHOLD`] is a drag, not a click: GPUI still
+    /// fires the click listener when the element has no `on_drag` listener
+    /// to take the pending press, so without this guard a double/triple
+    /// click followed by a drag would re-select one word/line at the release
+    /// point and collapse the dragged selection (review P2 regression).
     pub(crate) fn on_caption_text_focused_click(
         &mut self,
         event: &ClickEvent,
@@ -2044,10 +2058,22 @@ impl Workspace {
         if self.ui.script_mode {
             return;
         }
-        let click_count = match event {
-            ClickEvent::Mouse(mouse) => mouse.down.click_count,
-            _ => 1,
+        let (click_count, moved) = match event {
+            ClickEvent::Mouse(mouse) => {
+                let dx = f32::from(mouse.up.position.x) - f32::from(mouse.down.position.x);
+                let dy = f32::from(mouse.up.position.y) - f32::from(mouse.down.position.y);
+                (
+                    mouse.down.click_count,
+                    dx * dx + dy * dy > CAPTION_CLICK_DRAG_THRESHOLD * CAPTION_CLICK_DRAG_THRESHOLD,
+                )
+            }
+            _ => (1, false),
         };
+        if moved {
+            // The drag selection was applied by the move/up handlers; the
+            // release click must not collapse it back to a word/line.
+            return;
+        }
         let position = event
             .mouse_position()
             .map(|point| (f32::from(point.x), f32::from(point.y)));
@@ -18767,6 +18793,135 @@ mod tests {
         });
         assert_eq!(state.0, TextFocus::CaptionText);
         assert_eq!(state.1, state.2, "script mode keeps the cursor at the end");
+    }
+
+    /// Review P2 regression: GPUI still fires the focused field's click
+    /// listener after a drag (the element has no `on_drag` listener to take
+    /// the pending press), so a double/triple-click that turns into a drag
+    /// must keep the dragged selection instead of re-selecting one
+    /// word/line at the release point. Stationary multi-clicks still select
+    /// the word/line, and a single-click drag is unchanged.
+    #[gpui::test]
+    async fn caption_text_focused_click_fallback_ignores_drags_and_keeps_multiclicks(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |ws| {
+            ws.select_captions_core(vec!["b1".into()]);
+            ws.focus_caption_text_core();
+        });
+        cx.run_until_parked();
+        let bounds = view.read_with(cx, |ws, _| {
+            *ws.ui
+                .caption_field_bounds
+                .lock()
+                .unwrap()
+                .get("caption-text-field")
+                .expect("the focused caption text field was painted")
+        });
+        let origin_x = f32::from(bounds.origin.x)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_X;
+        let line_y = f32::from(bounds.origin.y)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_Y
+            + inspector::CAPTION_TEXT_LINE_HEIGHT / 2.0;
+        let plain = gpui::Modifiers::default();
+        let left = gpui::MouseButton::Left;
+        let at = |dx: f32| gpui::point(px(origin_x + dx), px(line_y));
+        let state = |ws: &Workspace| {
+            (
+                ws.ui.caption_text.selection(),
+                ws.ui.caption_text.selected_text().map(str::to_string),
+            )
+        };
+        // Focused double-click on "hello" (x 10) then drag to x 55 (inside
+        // "world"): the down selects "hello" and the move extends to
+        // "hello wo"; the release click must not collapse it to "world".
+        cx.simulate_mouse_down(at(10.0), left, plain);
+        cx.simulate_mouse_up(at(10.0), left, plain);
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: at(10.0),
+            modifiers: plain,
+            button: left,
+            click_count: 2,
+            first_mouse: false,
+        });
+        cx.simulate_mouse_move(at(55.0), Some(left), plain);
+        let dragged = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(
+            dragged.0,
+            Some((0, 8)),
+            "the move extended the double-click word"
+        );
+        assert_eq!(dragged.1.as_deref(), Some("hello wo"));
+        cx.simulate_mouse_up(at(55.0), left, plain);
+        let released = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(
+            released, dragged,
+            "releasing a double-click drag keeps the extended selection"
+        );
+        // Triple-click the line then drag to x 55: the selection becomes
+        // anchor 0..8 and the release must keep it (not re-select the line
+        // or another word at the release point).
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: at(10.0),
+            modifiers: plain,
+            button: left,
+            click_count: 3,
+            first_mouse: false,
+        });
+        cx.simulate_mouse_move(at(55.0), Some(left), plain);
+        let triple_dragged = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(triple_dragged.0, Some((0, 8)));
+        cx.simulate_mouse_up(at(55.0), left, plain);
+        let triple_released = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(
+            triple_released, triple_dragged,
+            "releasing a triple-click drag keeps the dragged selection"
+        );
+        // Stationary double/triple-clicks still select the word / line.
+        let pos = at(10.0);
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: pos,
+            modifiers: plain,
+            button: left,
+            click_count: 2,
+            first_mouse: false,
+        });
+        cx.simulate_event(gpui::MouseUpEvent {
+            position: pos,
+            modifiers: plain,
+            button: left,
+            click_count: 2,
+        });
+        let dbl = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(dbl.0, Some((0, 5)));
+        assert_eq!(dbl.1.as_deref(), Some("hello"));
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: pos,
+            modifiers: plain,
+            button: left,
+            click_count: 3,
+            first_mouse: false,
+        });
+        cx.simulate_event(gpui::MouseUpEvent {
+            position: pos,
+            modifiers: plain,
+            button: left,
+            click_count: 3,
+        });
+        let trp = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(trp.0, Some((0, 11)));
+        assert_eq!(trp.1.as_deref(), Some("hello world"));
+        // Single-click drag is unchanged: press at x 10 (offset 1), drag to
+        // 55 (offset 8), release -> selection (1, 8).
+        cx.simulate_mouse_down(at(10.0), left, plain);
+        cx.simulate_mouse_move(at(55.0), Some(left), plain);
+        cx.simulate_mouse_up(at(55.0), left, plain);
+        let single_drag = view.read_with(cx, |ws, _| state(ws));
+        assert_eq!(single_drag.0, Some((1, 8)));
+        assert_eq!(single_drag.1.as_deref(), Some("ello wo"));
     }
 
     /// Review P1: the unfocused caption field is drawn with `.line_clamp(4)`

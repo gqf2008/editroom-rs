@@ -1092,7 +1092,9 @@ fn caption_text_field(
         // one-frame double/triple-click race where the press hit the old
         // unfocused frame but the click lands on the newly focused hitbox
         // (the old Focus action only early-returned there). A single click
-        // does nothing here (no toggle/reselect).
+        // does nothing here (no toggle/reselect), and a moved click (a
+        // double/triple-click drag) is ignored so the dragged selection is
+        // not collapsed back to one word/line on release.
         .on_click(
             cx.listener(|this: &mut Workspace, event: &ClickEvent, _window, cx| {
                 this.on_caption_text_focused_click(event, cx);
