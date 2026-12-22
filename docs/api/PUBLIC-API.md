@@ -306,7 +306,10 @@ pub(crate) struct LocalHttpEndpoint
  pub fn row_id(self) -> &'static str
  pub fn save(&mut self) -> Option<PendingAction>
  pub fn select_all(&mut self)
+ pub fn select_line_at(&mut self, pos: usize) -> bool
+ pub fn select_range(&mut self, start: usize, end: usize)
  pub fn select_shape(&mut self, shape: usize)
+ pub fn select_word_at(&mut self, pos: usize) -> bool
  pub fn selected_text(&self) -> Option<&str>
  pub fn selection(&self) -> Option<(usize, usize)>
  pub fn set_cursor(&mut self, cursor: usize)
@@ -355,6 +358,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn caption_slider_start_core(
  pub(crate) fn caption_text_down_core(&mut self, x: f32, y: f32, extend: bool) -> bool
  pub(crate) fn caption_text_drag_core(&mut self, x: f32, y: f32) -> bool
+ pub(crate) fn caption_text_focus_click_core(
  pub(crate) fn caption_text_mouse_down(
  pub(crate) fn clear_hover_gain(&mut self)
  pub(crate) fn clear_skim(&mut self)
@@ -394,6 +398,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn library_folder_up_core(&mut self)
  pub(crate) fn normalize_media_folder_core(&mut self)
  pub(crate) fn on_caption_font_scroll(
+ pub(crate) fn on_caption_text_click(&mut self, event: &ClickEvent, cx: &mut Context<Self>)
  pub(crate) fn on_drop_paths(
  pub(crate) fn on_inspector_scroll(
  pub(crate) fn on_key_down(
@@ -527,6 +532,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn sync_settings_from_file(&mut self)
  pub(crate) fn tab_overflow_menu_items(
  pub(crate) fn take_caption_edit_request_core(&mut self)
+ pub(crate) fn tick_caption_text_autoscroll(&mut self) -> bool
  pub(crate) fn tick_marker_idle_commit(&mut self, now: std::time::Instant) -> bool
  pub(crate) fn toggle_caption_color_picker_core(&mut self, target: CaptionColorTarget)
  pub(crate) fn toggle_setting_bool(&mut self, key: &'static str, label: &str)
@@ -816,6 +822,7 @@ pub fn visible_line_window(lines: &[(usize, usize)], cursor: usize) -> (usize, u
 pub fn window_icon() -> Option<Arc<image::RgbaImage>>
 pub fn with_export_extension(path: &str, extension: &str) -> String
 pub fn with_tooltip<E: StatefulInteractiveElement>(element: E, text: impl Into<SharedString>) -> E
+pub fn word_range_at(text: &str, pos: usize) -> (usize, usize)
 pub fn wrapped_lines(
 pub mod demo;
 pub mod editor;
@@ -961,7 +968,9 @@ pub(crate) fn caption_font_overlay(
 pub(crate) fn caption_hit<'a>(
 pub(crate) fn caption_line_pieces(
 pub(crate) fn caption_swatch_key(target: CaptionColorTarget) -> &'static str
+pub(crate) fn caption_text_char_hit(
 pub(crate) fn caption_text_hit(input: &crate::text_input::TextInput, x: f32, y: f32) -> usize
+pub(crate) fn caption_text_offset_on_line(
 pub(crate) fn clear_transient_ui(ui: &mut UiState)
 pub(crate) fn color_to_hex(color: (f64, f64, f64, f64)) -> String
 pub(crate) fn describe_plan(

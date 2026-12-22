@@ -69,6 +69,49 @@ impl TextInput {
         self.desired_col = None;
     }
 
+    /// Selects `[start, end)` (byte offsets, clamped to char boundaries):
+    /// a collapsed range leaves no selection and puts the cursor at the
+    /// (clamped) end. Used by the caption text field's double/triple-click
+    /// word and line selection; a plain drag keeps using [`Self::place_cursor`].
+    pub fn select_range(&mut self, start: usize, end: usize) {
+        let start = clamp_boundary(&self.text, start);
+        let end = clamp_boundary(&self.text, end);
+        let (start, end) = if start <= end {
+            (start, end)
+        } else {
+            (end, start)
+        };
+        self.cursor = end;
+        self.anchor = (start != end).then_some(start);
+        self.desired_col = None;
+    }
+
+    /// Double-click: selects the word (or punctuation / whitespace run) at
+    /// byte offset `pos` (see [`word_range_at`]); an empty buffer leaves the
+    /// cursor put and returns false.
+    pub fn select_word_at(&mut self, pos: usize) -> bool {
+        let (start, end) = word_range_at(&self.text, pos);
+        if start == end {
+            self.place_cursor(pos, false);
+            return false;
+        }
+        self.select_range(start, end);
+        true
+    }
+
+    /// Triple-click: selects the logical line around byte offset `pos` (the
+    /// text between two explicit newlines); an empty line only places the
+    /// cursor on it and returns false.
+    pub fn select_line_at(&mut self, pos: usize) -> bool {
+        let (start, end) = logical_line_bounds(&self.text, pos);
+        if start == end {
+            self.place_cursor(start, false);
+            return false;
+        }
+        self.select_range(start, end);
+        true
+    }
+
     /// The selection as a sorted byte range, when one is active.
     pub fn selection(&self) -> Option<(usize, usize)> {
         let anchor = self.anchor?;
@@ -319,6 +362,89 @@ pub fn logical_line_bounds(text: &str, cursor: usize) -> (usize, usize) {
     (start, end)
 }
 
+/// How a character is grouped by double-click word selection.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WordClass {
+    /// Latin letters, digits and `_` (any non-CJK alphanumeric).
+    Word,
+    /// CJK ideographs and kana (Han, Hiragana, Katakana, Hangul): a
+    /// contiguous run is one word, since these scripts do not separate
+    /// words with spaces.
+    Cjk,
+    /// Whitespace (a contiguous run, newlines included).
+    Whitespace,
+    /// Punctuation and symbols (a contiguous run).
+    Punct,
+}
+
+fn is_cjk(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x3040..=0x30FF        // Hiragana + Katakana
+            | 0x3400..=0x4DBF  // CJK Unified Ideographs Extension A
+            | 0x4E00..=0x9FFF  // CJK Unified Ideographs
+            | 0xAC00..=0xD7AF  // Hangul Syllables
+            | 0xF900..=0xFAFF  // CJK Compatibility Ideographs
+            | 0x20000..=0x2A6DF // Extension B
+            | 0x2A700..=0x2EBEF // Extensions C-F
+            | 0x30000..=0x323AF // Extensions G-H
+    )
+}
+
+fn word_class(ch: char) -> WordClass {
+    if ch.is_whitespace() {
+        WordClass::Whitespace
+    } else if ch == '_' || (!is_cjk(ch) && ch.is_alphanumeric()) {
+        WordClass::Word
+    } else if is_cjk(ch) {
+        WordClass::Cjk
+    } else {
+        WordClass::Punct
+    }
+}
+
+/// The byte range of the word under `pos` (a char boundary): the maximal
+/// run of the same [`WordClass`] around the character at `pos` (the last
+/// character when `pos` is the end of the text). Plain alphanumerics and
+/// `_` form a word (`snake_case`), punctuation and whitespace form their
+/// own runs, and a contiguous CJK run (Han/kana/Hangul) is one word
+/// (`你好世界`); a CJK run next to Latin letters splits from them
+/// (`abc世界` -> `abc` / `世界`). An empty text returns `(0, 0)`.
+///
+/// The caption field's double-click finds the character cell under the
+/// pointer first (`inspector::caption_text_char_hit`), so clicking either
+/// half of a character selects that character's word.
+pub fn word_range_at(text: &str, pos: usize) -> (usize, usize) {
+    if text.is_empty() {
+        return (0, 0);
+    }
+    let pos = clamp_boundary(text, pos);
+    let start = if pos < text.len() {
+        pos
+    } else {
+        text.char_indices().next_back().map(|(i, _)| i).unwrap_or(0)
+    };
+    let Some(ch) = text[start..].chars().next() else {
+        return (start, start);
+    };
+    let class = word_class(ch);
+    let mut from = start;
+    while let Some((i, c)) = text[..from].char_indices().next_back() {
+        if word_class(c) != class {
+            break;
+        }
+        from = i;
+    }
+    let mut to = start + ch.len_utf8();
+    while let Some(c) = text[to..].chars().next() {
+        if word_class(c) != class {
+            break;
+        }
+        to += c.len_utf8();
+    }
+    (from, to)
+}
+
 /// Wraps `text` into display lines no wider than `max_width`: explicit `\n`s
 /// break a line and long lines break between characters (at least one
 /// character per line). Each range is (start, end) in bytes and excludes the
@@ -563,5 +689,69 @@ mod tests {
         assert!(end == 10 && start == 6, "cursor on the last line");
         input.set_cursor(0);
         assert_eq!(visible_line_window(&lines, input.cursor), (0, 4));
+    }
+
+    #[test]
+    fn word_selection_groups_unicode_words_cjk_runs_punctuation_and_whitespace() {
+        // Latin words, `_` joins, digits, accented letters.
+        assert_eq!(word_range_at("hello world", 2), (0, 5));
+        assert_eq!(word_range_at("hello world", 7), (6, 11));
+        assert_eq!(word_range_at("hello world", 5), (5, 6), "the space run");
+        assert_eq!(word_range_at("snake_case_2", 4), (0, 12));
+        assert_eq!(word_range_at("h\u{e9}llo 世界", 1), (0, 6));
+        // A click at the end of the text takes the last character's run.
+        assert_eq!(word_range_at("hello world", 11), (6, 11));
+        // Punctuation is its own run, separate from words.
+        assert_eq!(word_range_at("foo-bar!", 1), (0, 3));
+        assert_eq!(word_range_at("foo-bar!", 3), (3, 4));
+        assert_eq!(word_range_at("foo-bar!", 5), (4, 7));
+        assert_eq!(word_range_at("x, !?", 4), (3, 5), "a contiguous run");
+        // CJK runs are one word (Han and kana alike); Latin next to CJK
+        // splits into a Latin word and a CJK word.
+        assert_eq!(word_range_at("你好世界", 0), (0, 12));
+        assert_eq!(word_range_at("你好世界", 4), (0, 12));
+        assert_eq!(word_range_at("abc世界def", 1), (0, 3));
+        assert_eq!(word_range_at("abc世界def", 4), (3, 9));
+        assert_eq!(word_range_at("abc世界def", 10), (9, 12));
+        assert_eq!(word_range_at("こんにちは 世界", 2), (0, 15));
+        assert_eq!(word_range_at("こんにちは 世界", 16), (16, 22));
+        // A byte inside a multi-byte character clamps back to its start.
+        assert_eq!(word_range_at("你好 世界", 1), (0, 6));
+        // Empty text has no word.
+        assert_eq!(word_range_at("", 0), (0, 0));
+    }
+
+    #[test]
+    fn select_word_line_and_range_set_anchor_and_cursor() {
+        let mut input = TextInput::new("hello world\nsecond line");
+        assert!(input.select_word_at(7));
+        assert_eq!(input.cursor, 11);
+        assert_eq!(input.anchor, Some(6));
+        assert_eq!(input.selected_text(), Some("world"));
+        // A double-click is a full selection: a second word replaces it.
+        assert!(input.select_word_at(14));
+        assert_eq!(input.selected_text(), Some("second"));
+        // Triple-click selects the logical line around the offset.
+        assert!(input.select_line_at(14));
+        assert_eq!(input.selected_text(), Some("second line"));
+        assert_eq!((input.anchor, input.cursor), (Some(12), 23));
+        // select_range normalises reversed and out-of-bounds offsets and
+        // collapses an empty range.
+        input.select_range(23, 19);
+        assert_eq!(input.selected_text(), Some("line"));
+        input.select_range(5, 5);
+        assert_eq!(input.selection(), None);
+        assert_eq!(input.cursor, 5);
+        input.select_range(0, 999);
+        assert_eq!(input.selected_text(), Some("hello world\nsecond line"));
+        // An empty line has no line text: the cursor still lands on it.
+        let mut empty_line = TextInput::new("a\n\nb");
+        assert!(!empty_line.select_line_at(2));
+        assert_eq!(empty_line.cursor, 2);
+        assert_eq!(empty_line.selection(), None);
+        // An empty buffer has no word either.
+        let mut empty = TextInput::new("");
+        assert!(!empty.select_word_at(0));
+        assert_eq!(empty.selection(), None);
     }
 }

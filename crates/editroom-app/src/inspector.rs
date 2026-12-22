@@ -18,7 +18,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use gpui::{
-    Bounds, Context, MouseButton, MouseDownEvent, Pixels, SharedString, div, prelude::*, px,
+    Bounds, ClickEvent, Context, MouseButton, MouseDownEvent, Pixels, SharedString, div,
+    prelude::*, px,
 };
 
 use editroom_project::captions::CaptionAlign;
@@ -795,12 +796,26 @@ pub(crate) fn caption_char_width(ch: char) -> f32 {
 /// are the painter's estimates, not shaped glyph advances (as for wrapping),
 /// so the hit can be off by a few points in a wide or proportional font.
 pub(crate) fn caption_text_hit(input: &crate::text_input::TextInput, x: f32, y: f32) -> usize {
+    let Some(line) = caption_text_visible_line(input, y) else {
+        return 0;
+    };
+    caption_text_offset_on_line(&input.text, line, caption_text_column_x(x))
+}
+
+/// The visible display line `(start, end)` at field-relative `y` for the
+/// focused caption text field: rows are [`CAPTION_TEXT_LINE_HEIGHT`] tall
+/// inside the border and top padding, clamped into the 1–4 line window
+/// [`crate::text_input::visible_line_window`] shows for the cursor.
+/// Shared by the click hit tests so they all map a point through the
+/// painter's geometry.
+fn caption_text_visible_line(
+    input: &crate::text_input::TextInput,
+    y: f32,
+) -> Option<(usize, usize)> {
     use crate::text_input::{visible_line_window, wrapped_lines};
-    let text = &input.text;
-    let lines = wrapped_lines(text, CAPTION_TEXT_WRAP_WIDTH, caption_char_width);
+    let lines = wrapped_lines(&input.text, CAPTION_TEXT_WRAP_WIDTH, caption_char_width);
     let (first, last) = visible_line_window(&lines, input.cursor);
     let rows = (last - first).max(1);
-    let text_x = x - (CAPTION_TEXT_BORDER + CAPTION_TEXT_PAD_X);
     let text_y = y - (CAPTION_TEXT_BORDER + CAPTION_TEXT_PAD_Y);
     let row = if text_y <= 0.0 {
         0
@@ -808,9 +823,23 @@ pub(crate) fn caption_text_hit(input: &crate::text_input::TextInput, x: f32, y: 
         ((text_y / CAPTION_TEXT_LINE_HEIGHT).floor() as usize).min(rows - 1)
     };
     let index = (first + row).min(lines.len().saturating_sub(1));
-    let Some(&(line_start, line_end)) = lines.get(index) else {
-        return 0;
-    };
+    lines.get(index).copied()
+}
+
+/// The text-area x offset for a field-relative `x` (past the border and
+/// the horizontal padding).
+fn caption_text_column_x(x: f32) -> f32 {
+    x - (CAPTION_TEXT_BORDER + CAPTION_TEXT_PAD_X)
+}
+
+/// The nearest character boundary on one display line to `text_x` (an
+/// exact half rounds toward the line start), always on a UTF-8 boundary.
+/// Shared by [`caption_text_hit`] and the drag auto-scroll line step.
+pub(crate) fn caption_text_offset_on_line(
+    text: &str,
+    (line_start, line_end): (usize, usize),
+    text_x: f32,
+) -> usize {
     let mut acc = 0.0_f32;
     let mut best = (line_start, text_x.abs());
     for (i, ch) in text[line_start..line_end].char_indices() {
@@ -822,6 +851,37 @@ pub(crate) fn caption_text_hit(input: &crate::text_input::TextInput, x: f32, y: 
         }
     }
     best.0
+}
+
+/// The byte offset of the character whose advance cell contains the
+/// field-relative point `(x, y)`: same rows, visible-line window and
+/// conservative per-character widths as [`caption_text_hit`], but the
+/// character under the pointer rather than the nearest boundary (clamped to
+/// the row's first/last character; `None` on an empty row). Used by
+/// double-click word selection so clicking either half of a character names
+/// that character. Always on a UTF-8 char boundary.
+pub(crate) fn caption_text_char_hit(
+    input: &crate::text_input::TextInput,
+    x: f32,
+    y: f32,
+) -> Option<usize> {
+    let (line_start, line_end) = caption_text_visible_line(input, y)?;
+    if line_start == line_end {
+        return None;
+    }
+    let text_x = caption_text_column_x(x);
+    let mut acc = 0.0_f32;
+    let mut last = line_start;
+    for (i, ch) in input.text[line_start..line_end].char_indices() {
+        let start = line_start + i;
+        last = start;
+        let width = caption_char_width(ch).max(0.0);
+        if text_x < acc + width {
+            return Some(start);
+        }
+        acc += width;
+    }
+    Some(last)
 }
 
 /// One piece of a painted caption text field line: a run of text (possibly
@@ -927,7 +987,15 @@ fn caption_text_field(
                 ui.caption_field_bounds.clone(),
                 "caption-text-field",
             ))
-            .on_click(action_listener(cx, UiAction::Focus(TextFocus::CaptionText)));
+            // A click on the unfocused field focuses it and puts the cursor
+            // at the clicked character (a double/triple click selects the
+            // word / logical line), instead of the old focus-at-the-end
+            // action (issue 44). Keyboard-generated clicks still focus only.
+            .on_click(
+                cx.listener(|this: &mut Workspace, event: &ClickEvent, _window, cx| {
+                    this.on_caption_text_click(event, cx);
+                }),
+            );
     }
     let input = &ui.caption_text;
     let lines =
@@ -4092,6 +4160,53 @@ mod tests {
             caption_text_hit(&trailing, inner_x + 10.0, row_mid(1)),
             trailing.text.len()
         );
+    }
+
+    #[test]
+    fn caption_text_char_and_word_hit_pick_the_character_cell_under_the_pointer() {
+        use crate::text_input::TextInput;
+        let inner_x = CAPTION_TEXT_BORDER + CAPTION_TEXT_PAD_X;
+        let inner_y = CAPTION_TEXT_BORDER + CAPTION_TEXT_PAD_Y;
+        let row_mid = |row: usize| inner_y + row as f32 * CAPTION_TEXT_LINE_HEIGHT + 7.0;
+        // "hello world": ASCII 7.4, space 3.4. Cells: h 0..7.4, e 7.4..14.8,
+        // "hello" 0..37.0, space 37.0..40.4, "world" 40.4..77.4.
+        let input = TextInput::new("hello world");
+        let word = |input: &TextInput, x: f32| {
+            caption_text_char_hit(input, x, row_mid(0))
+                .map(|start| crate::text_input::word_range_at(&input.text, start))
+        };
+        assert_eq!(
+            caption_text_char_hit(&input, inner_x + 10.0, row_mid(0)),
+            Some(1),
+            "the pointer inside e's cell names e"
+        );
+        assert_eq!(word(&input, inner_x + 10.0), Some((0, 5)));
+        assert_eq!(
+            word(&input, inner_x + 38.0),
+            Some((5, 6)),
+            "clicking the space selects its run"
+        );
+        assert_eq!(
+            word(&input, inner_x + 42.0),
+            Some((6, 11)),
+            "clicking the left half of w still selects world"
+        );
+        assert_eq!(
+            word(&input, inner_x + 500.0),
+            Some((6, 11)),
+            "past the row end clamps to the last character's word"
+        );
+        // CJK cells are 12 pt wide: "hi 世界!" has 世 at bytes 3..6 and 界 at
+        // 6..9; a click in the first cell selects the contiguous CJK run.
+        let cjk = TextInput::new("hi 世界!");
+        let start = 7.4 * 2.0 + 3.4;
+        let cjk_x = inner_x + start + 1.0;
+        assert_eq!(caption_text_char_hit(&cjk, cjk_x, row_mid(0)), Some(3));
+        assert_eq!(word(&cjk, cjk_x), Some((3, 9)));
+        // An empty row has no character cell to select.
+        let empty = TextInput::new("");
+        assert_eq!(caption_text_char_hit(&empty, inner_x, row_mid(0)), None);
+        assert_eq!(word(&empty, inner_x), None);
     }
 
     #[test]
