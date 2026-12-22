@@ -4,7 +4,7 @@
 做成跨平台桌面应用：先 macOS，再 Linux / Windows。
 
 **当前状态：版本 0.1.0，尚未公开发布**（版本号、打 tag 与对外发布须 Owner 确认，见
-[`docs/RELEASE.md`](docs/RELEASE.md)）。功能已按 `docs/FULL-PARITY.md` 对齐原版；平台验证状态与未验证项见
+[`docs/RELEASE.md`](docs/RELEASE.md)）。功能对照见 `docs/FULL-PARITY.md`（含已知降级与未移植项）；平台验证状态与未验证项见
 [`docs/PLATFORM.md`](docs/PLATFORM.md)，已知限制见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 默认（无参数）启动真实编辑器（空工程 `Editor::empty()`）；
@@ -20,8 +20,8 @@
   `Editroom.app` 拖入 Applications 后双击运行；未经公证的包首次打开可能需在 Finder 右键「打开」。包内自带
   LGPL FFmpeg 与 `ffmpeg`/`ffprobe`，不需要安装 Homebrew。
 - **Linux**（当前在 Ubuntu 24.04 arm64、glibc 2.39 环境验证；x86_64/其它发行版未验证，**AppImage 未产出**）：
-  解压 `Editroom-<version>-linux-<arch>.tar.gz`，运行 `Editroom-<version>-<arch>.AppDir/AppRun`
-  （或 `usr/bin/editroom-app`）。包内自带非系统共享库、FFmpeg CLI 与许可文件，不需要系统 FFmpeg。
+  解压 `Editroom-<version>-linux-<arch>.tar.gz`，运行 `Editroom-<version>-<arch>.AppDir/AppRun`。
+  包内自带非系统共享库、FFmpeg CLI 与许可文件，不需要系统 FFmpeg。
 - **Windows**（**未在 Windows 实机验证**，构建与打包脚本仍是草稿）：若已产出 zip，解压
   `Editroom-<version>-windows-x64.zip` 后双击 `Editroom.exe`；实机验收清单见
   [`docs/WINDOWS-VALIDATION.md`](docs/WINDOWS-VALIDATION.md)。当前不能确认 Windows 构建可用。

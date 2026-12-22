@@ -8,7 +8,10 @@ The inventory is built from `cargo metadata --format-version 1 --locked
 --offline`, i.e. the resolved dependency graph pinned by Cargo.lock. It is
 offline, deterministic and uses only the Python standard library: no crate is
 downloaded, no network call is made, and the output never contains local file
-paths (only crate name, version, license, license-file and repository).
+paths (only crate name, version, license, license-file, repository and
+source). A `license-file` is reduced to a path relative to its package root
+(or its basename) and the rendered text is rejected if it contains a local
+absolute path prefix such as /Users/, /Volumes/ or /home/.
 
 Packages whose manifest declares no `license` field are recorded as
 NOASSERTION and listed in the summary (as is any missing repository); a
@@ -24,7 +27,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs/THIRD-PARTY-RUST.md"
@@ -33,6 +36,8 @@ METADATA_CMD = ["cargo", "metadata", "--format-version", "1", "--locked", "--off
 # Tokens that indicate a copyleft/weak-copyleft term anywhere in the
 # expression (even when an OR alternative is permissive): listed for review.
 COPYLEFT_RE = re.compile(r"^(?:A?GPL|LGPL|MPL)", re.IGNORECASE)
+# Local absolute path prefixes that must never reach the generated file.
+LOCAL_PATH_RE = re.compile(r"(?<![\w.-])/(?:Users|Volumes|home)/")
 
 
 def version_key(version: str) -> tuple:
@@ -63,16 +68,50 @@ def load_metadata() -> dict:
         raise SystemExit(2)
 
 
+def safe_license_file(value: str | None, manifest_path: str | None) -> str:
+    """Relative path inside the package (or basename); never an absolute path."""
+    if not value:
+        return "—"
+    raw = str(value).replace("\\", "/")
+    is_abs = raw.startswith("/") or re.match(r"^[A-Za-z]:/", raw) is not None
+    if is_abs:
+        if manifest_path:
+            pkg_dir = str(PurePosixPath(str(manifest_path).replace("\\", "/")).parent)
+            prefix = pkg_dir.rstrip("/") + "/"
+            if raw.startswith(prefix):
+                raw = raw[len(prefix):]
+            else:
+                raw = PurePosixPath(raw).name
+        else:
+            raw = PurePosixPath(raw).name
+    parts = [part for part in PurePosixPath(raw).parts if part not in ("", ".")]
+    if not parts or any(part == ".." for part in parts):
+        raw = PurePosixPath(str(value).replace("\\", "/")).name or "license-file"
+    else:
+        raw = "/".join(parts)
+    if not raw or raw.startswith("/") or re.match(r"^[A-Za-z]:", raw):
+        raw = PurePosixPath(str(value).replace("\\", "/")).name or "license-file"
+    return raw
+
+
+def source_label(source: str) -> str:
+    if source.startswith("registry+https://github.com/rust-lang/crates.io-index"):
+        return "crates.io"
+    return source
+
+
 def record(pkg: dict) -> dict:
     license_expr = pkg.get("license")
-    license_file = pkg.get("license_file")
+    license_file = safe_license_file(pkg.get("license_file"), pkg.get("manifest_path"))
+    source = pkg.get("source") or "workspace"
     return {
         "name": pkg["name"],
         "version": pkg["version"],
         "license": license_expr if license_expr else "NOASSERTION",
-        "license_file": license_file if license_file else "—",
+        "license_file": license_file,
         "repository": pkg.get("repository") or "—",
-        "source": pkg.get("source") or "workspace",
+        "source": source,
+        "source_label": source_label(source),
     }
 
 
@@ -162,6 +201,10 @@ def render(metadata: dict) -> str:
     else:
         add("  - none")
     add(f"- Workspace members with `NOASSERTION`: {len(workspaces_noassertion)}")
+    sources = Counter(r["source"] for r in third_party)
+    add("- Third-party sources:")
+    for src, count in sorted(sources.items(), key=lambda kv: (-kv[1], kv[0])):
+        add(f"  - `{src}` ({source_label(src)}): {count}")
     add("")
     add("## License expression distribution (third-party)")
     add("")
@@ -197,12 +240,13 @@ def render(metadata: dict) -> str:
     add("")
     add("## Third-party packages")
     add("")
-    add("| Crate | Version | License | License file | Repository |")
-    add("| --- | --- | --- | --- | --- |")
+    add("| Crate | Version | License | License file | Repository | Source |")
+    add("| --- | --- | --- | --- | --- | --- |")
     for r in third_party:
         add(
             f"| {cell(r['name'])} | {cell(r['version'])} | {cell(r['license'])} "
-            f"| {cell(r['license_file'])} | {cell(r['repository'])} |"
+            f"| {cell(r['license_file'])} | {cell(r['repository'])} "
+            f"| {cell(r['source_label'])} |"
         )
     add("")
     add("## Workspace members (first-party)")
@@ -225,6 +269,14 @@ def main(argv: list[str]) -> int:
         print(f"usage: {Path(sys.argv[0]).name} [--check]", file=sys.stderr)
         return 2
     text = render(load_metadata())
+    leaks = sorted(set(LOCAL_PATH_RE.findall(text)))
+    if leaks:
+        print(
+            "gen-third-party-notices: rendered output contains local absolute "
+            f"path prefixes ({', '.join(leaks)}); refusing to write",
+            file=sys.stderr,
+        )
+        return 2
     if stale_check:
         if not OUT.exists():
             print(

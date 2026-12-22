@@ -48,7 +48,7 @@
 - **MCP 服务器**：`127.0.0.1` HTTP + stdio 桥，77 个工具定义（覆盖原版 45 个工具并补全
   受限项）；`download_media` 由文件式设置 `mcp.allowDownload` 门控并可重定向/SSRF 校验；
   `analyze_media`/`get_transcript`/`search_media`/`export`/`get_frame` 接通分析、合成导出
-  与字幕；`scripts/mcp-smoke.sh` 336 项检查。
+  与字幕；`scripts/mcp-smoke.sh` 345 项检查（最新日志 `docs/evidence/p2/wave4-export/mcp-smoke.log`，2026-12-20）。
 - **导出**：合成导出（调色/LUT/转场/叠加/文字/字幕/音频混音）；H.264（VideoToolbox、
   无硬件编码器时 libopenh264）与 HEVC（VideoToolbox，从不使用 GPL x265）；MP4/MKV/WebM/MOV
   容器目标；WAV 48 kHz 24-bit；FCPXML（移植原版导出器，未在 Final Cut/Resolve 实机打开）；

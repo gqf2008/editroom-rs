@@ -39,6 +39,8 @@
   `cargo metadata --format-version 1 --locked --offline` 读取由 `Cargo.lock` 钉死的解析图，
   不下载 crate、不输出本地路径；收集每个包的 name/version/license/license-file/repository，
   缺失 `license` 记为 `NOASSERTION` 并在摘要列出，输出稳定排序（名称大小写不敏感、版本数值段）。
+  `license-file` 归一化为包根相对路径/文件名（不输出绝对路径），渲染后断言不含 `/Users/`、
+  `/Volumes/`、`/home/` 本地绝对路径前缀否则拒绝写入；表格含 `Source` 列与来源统计。
   `--check` 校验 `docs/THIRD-PARTY-RUST.md` 是否最新（缺失/过期 rc 1）。
 - `docs/THIRD-PARTY-RUST.md`（生成并提交）：生成说明、统计、许可表达式分布、许可 token 出现
   次数、含 copyleft/弱 copyleft 条款的包、728 个第三方包逐包表格（name/version/license/
@@ -49,7 +51,8 @@
 ## 2. 第三方 Rust 依赖统计（`cargo metadata --locked --offline`）
 
 - 解析包总数 743 = 第三方 registry 包 **728** + workspace 成员 15（均为 MIT，第一方，不计入
-  第三方表格）。
+  第三方表格）。728 个第三方包来源全部为 crates.io registry
+  （`registry+https://github.com/rust-lang/crates.io-index`；无 git/path 第三方依赖）。
 - 有 `license` 字段的第三方包：728 / 728。
 - `NOASSERTION`（缺失 `license` 字段）：**0 个**（无；脚本在缺失时自动列出）。
 - 声明 `license-file` 字段的第三方包：0。
@@ -74,8 +77,8 @@
 
 | 命令 | 退出码 | 摘要 |
 | --- | ---: | --- |
-| `python3 scripts/gen-third-party-notices.py` | 0 | 写出 `docs/THIRD-PARTY-RUST.md`（865 行） |
-| `python3 scripts/gen-third-party-notices.py --check` | 0 | `docs/THIRD-PARTY-RUST.md is up to date (865 lines)` |
+| `python3 scripts/gen-third-party-notices.py` | 0 | 写出 `docs/THIRD-PARTY-RUST.md`（867 行） |
+| `python3 scripts/gen-third-party-notices.py --check` | 0 | `docs/THIRD-PARTY-RUST.md is up to date (867 lines)` |
 | `cargo fmt --all -- --check` | 0 | 无 Rust 改动，仍通过 |
 | `scripts/api-snapshot.sh --check` | 0 | `public API snapshot is up to date` |
 | `python3 scripts/dup-ledger.py --check` | 0 | `no unlisted duplicates, 1 ledger row(s) valid`（新脚本未构成近似重复） |
@@ -106,3 +109,28 @@
   CHANGELOG 已知限制中保留。
 - **范围**：未更新 `docs/PLATFORM.md`、`docs/FULL-PARITY.md`、`docs/REVIEW-P4.md` 等其它文档；
   `docs/issues/README.md` 只动 issue 47 状态单元格，若另一路同时改该文件需 Leader 合并处理。
+
+
+## 5. 复审修订（ACCEPT WITH CHANGES）
+
+- P1-1：`README.md` 删除 Linux 直接运行 `usr/bin/editroom-app` 的错误建议（该二进制无
+  `$ORIGIN` RUNPATH，依赖 AppRun 的 `LD_LIBRARY_PATH`），只保留运行
+  `Editroom-<version>-<arch>.AppDir/AppRun`；未改 `package-linux.sh`。
+- P2-2：`docs/RELEASE.md` Linux 哈希列改为「脚本不打印 tar.gz 哈希；发布前用 `sha256sum`
+  另行生成校验文件」。
+- P2-3：`CHANGELOG.md` MCP 冒烟检查数改为 345，并引用最新日志
+  `docs/evidence/p2/wave4-export/mcp-smoke.log`（2026-12-20）。
+- P2-4：生成脚本对 `license_file` 输出包根相对路径/文件名（绝对路径回退 basename，
+  拒绝 `..`），并在写入/`--check` 前断言渲染结果不含 `/Users/`、`/Volumes/`、`/home/`
+  本地绝对路径前缀；重新生成 `docs/THIRD-PARTY-RUST.md`（867 行）。
+- P2-5：`docs/RELEASE.md` 说明版本号变更后同样需重新生成 `THIRD-PARTY-RUST.md`，并注明
+  `scripts/gates.sh` 目前未包含该 `--check`、需单独执行（未改 `gates.sh`）。
+- P2-6：`docs/RELEASE.md` 在 gates 10 项后注明「素材缺失时另有按需的 `demo-media` 一条」。
+- P2-7：`README.md` 将「功能已按 FULL-PARITY 对齐原版」改为「功能对照见
+  `docs/FULL-PARITY.md`（含已知降级与未移植项）」。
+- P2-8：生成物按 `Source` 列与来源统计标明全部 728 个第三方包来自 crates.io registry；
+  未来 git/path 依赖会以各自 source 显示，不会误标为 crates.io。
+- 复审后重跑：`python3 scripts/gen-third-party-notices.py --check` rc 0（867 lines）、
+  `cargo fmt --all -- --check` rc 0、`scripts/api-snapshot.sh --check` rc 0、
+  `python3 scripts/dup-ledger.py --check` rc 0、`python3 scripts/dup-ledger.py --selftest` rc 0；
+  生成物 grep `/Users/`、`/Volumes/`、`/home/` 无匹配。

@@ -26,6 +26,8 @@ legal opinion (full license texts and release legal review are tracked in
 - Third-party packages missing `repository`: 1
   - `tiny-keccak` 2.0.2 (license CC0-1.0)
 - Workspace members with `NOASSERTION`: 0
+- Third-party sources:
+  - `registry+https://github.com/rust-lang/crates.io-index` (crates.io): 728
 
 ## License expression distribution (third-party)
 
@@ -113,736 +115,736 @@ several are `OR` alternatives to permissive licenses. Review before release.
 
 ## Third-party packages
 
-| Crate | Version | License | License file | Repository |
-| --- | --- | --- | --- | --- |
-| ab_glyph | 0.2.32 | Apache-2.0 | — | https://github.com/alexheretic/ab-glyph |
-| ab_glyph_rasterizer | 0.1.10 | Apache-2.0 | — | https://github.com/alexheretic/ab-glyph |
-| accesskit | 0.24.1 | MIT OR Apache-2.0 | — | https://github.com/AccessKit/accesskit |
-| accesskit_atspi_common | 0.19.1 | MIT OR Apache-2.0 | — | https://github.com/AccessKit/accesskit |
-| accesskit_consumer | 0.38.0 | MIT OR Apache-2.0 | — | https://github.com/AccessKit/accesskit |
-| accesskit_macos | 0.26.3 | MIT OR Apache-2.0 | — | https://github.com/AccessKit/accesskit |
-| accesskit_unix | 0.22.1 | MIT OR Apache-2.0 | — | https://github.com/AccessKit/accesskit |
-| accesskit_windows | 0.34.0 | MIT OR Apache-2.0 | — | https://github.com/AccessKit/accesskit |
-| addr2line | 0.27.1 | Apache-2.0 OR MIT | — | https://github.com/gimli-rs/addr2line |
-| adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | — | https://github.com/oyvindln/adler2 |
-| aes | 0.9.4 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/block-ciphers |
-| ahash | 0.8.17 | MIT OR Apache-2.0 | — | https://github.com/tkaitchuck/ahash |
-| aho-corasick | 1.1.5 | Unlicense OR MIT | — | https://github.com/BurntSushi/aho-corasick |
-| aligned | 0.4.3 | MIT OR Apache-2.0 | — | https://github.com/rust-embedded-community/aligned |
-| aligned-vec | 0.6.4 | MIT | — | https://github.com/sarah-ek/aligned-vec/ |
-| alloca | 0.4.0 | MIT | — | https://github.com/playXE/alloca-rs |
-| allocator-api2 | 0.2.22 | MIT OR Apache-2.0 | — | https://github.com/zakarumych/allocator-api2 |
-| alsa | 0.11.0 | Apache-2.0/MIT | — | https://github.com/diwic/alsa-rs |
-| alsa-sys | 0.4.0 | MIT | — | https://github.com/diwic/alsa-sys |
-| android_system_properties | 0.1.7 | MIT OR Apache-2.0 | — | https://github.com/nical/android_system_properties |
-| anes | 0.1.6 | MIT OR Apache-2.0 | — | https://github.com/zrzka/anes-rs |
-| anstyle | 1.0.15 | MIT OR Apache-2.0 | — | https://github.com/rust-cli/anstyle.git |
-| anyhow | 1.0.105 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/anyhow |
-| arbitrary | 1.5.0 | MIT OR Apache-2.0 | — | https://github.com/rust-fuzz/arbitrary/ |
-| arg_enum_proc_macro | 0.3.4 | MIT | — | https://github.com/lu-zero/arg_enum_proc_macro |
-| arrayref | 0.3.9 | BSD-2-Clause | — | https://github.com/droundy/arrayref |
-| arrayvec | 0.7.9 | MIT OR Apache-2.0 | — | https://github.com/bluss/arrayvec |
-| as-raw-xcb-connection | 1.0.1 | MIT OR Apache-2.0 | — | https://github.com/psychon/as-raw-xcb-connection |
-| as-slice | 0.2.1 | MIT OR Apache-2.0 | — | https://github.com/japaric/as-slice |
-| ash | 0.38.0+1.3.281 | MIT OR Apache-2.0 | — | https://github.com/ash-rs/ash |
-| ashpd | 0.13.13 | MIT | — | https://github.com/bilelmoussaoui/ashpd |
-| ashpd | 0.14.3 | MIT | — | https://github.com/bilelmoussaoui/ashpd |
-| async-broadcast | 0.7.2 | MIT OR Apache-2.0 | — | https://github.com/smol-rs/async-broadcast |
-| async-channel | 2.5.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-channel |
-| async-executor | 1.14.1 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-executor |
-| async-fs | 2.3.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-fs |
-| async-io | 2.6.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-io |
-| async-lock | 3.5.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-lock |
-| async-net | 2.0.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-net |
-| async-process | 2.6.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-process |
-| async-recursion | 1.2.0 | MIT OR Apache-2.0 | — | https://github.com/dcchut/async-recursion |
-| async-signal | 0.2.15 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-signal |
-| async-task | 4.8.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-task |
-| async-trait | 0.1.92 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/async-trait |
-| atomic | 0.5.3 | Apache-2.0/MIT | — | https://github.com/Amanieu/atomic-rs |
-| atomic-waker | 1.1.2 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/atomic-waker |
-| atspi | 0.29.0 | Apache-2.0 OR MIT | — | https://github.com/odilia-app/atspi |
-| atspi-common | 0.13.0 | Apache-2.0 OR MIT | — | https://github.com/odilia-app/atspi |
-| atspi-proxies | 0.13.0 | Apache-2.0 OR MIT | — | https://github.com/odilia-app/atspi |
-| autocfg | 1.5.2 | Apache-2.0 OR MIT | — | https://github.com/cuviper/autocfg |
-| av-scenechange | 0.14.1 | MIT | — | https://github.com/rust-av/av-scenechange |
-| av1-grain | 0.2.5 | BSD-2-Clause | — | https://github.com/rust-av/av1-grain |
-| avif-serialize | 0.8.9 | BSD-3-Clause | — | https://github.com/kornelski/avif-serialize |
-| backtrace | 0.3.77 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/backtrace-rs |
-| base64 | 0.22.1 | MIT OR Apache-2.0 | — | https://github.com/marshallpierce/rust-base64 |
-| base64 | 0.23.1 | MIT OR Apache-2.0 | — | https://github.com/marshallpierce/rust-base64 |
-| bindgen | 0.73.2 | BSD-3-Clause | — | https://github.com/rust-lang/rust-bindgen |
-| bit-set | 0.11.1 | Apache-2.0 OR MIT | — | https://github.com/contain-rs/bit-vec |
-| bit-vec | 0.10.2 | Apache-2.0 OR MIT | — | https://github.com/contain-rs/bit-vec |
-| bit_field | 0.10.4 | MIT OR Apache-2.0 | — | https://github.com/phil-opp/rust-bit-field |
-| bitflags | 2.13.2 | MIT OR Apache-2.0 | — | https://github.com/bitflags/bitflags |
-| bitstream-io | 4.10.0 | MIT/Apache-2.0 | — | https://github.com/tuffy/bitstream-io |
-| block-buffer | 0.12.2 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/utils |
-| block-padding | 0.4.2 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/utils |
-| block2 | 0.5.1 | MIT | — | https://github.com/madsmtm/objc2 |
-| block2 | 0.6.2 | MIT | — | https://github.com/madsmtm/objc2 |
-| blocking | 1.7.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/blocking |
-| borsh | 1.9.0 | MIT OR Apache-2.0 | — | https://github.com/near/borsh-rs |
-| borsh-derive | 1.9.0 | Apache-2.0 | — | https://github.com/near/borsh-rs |
-| built | 0.8.1 | MIT | — | https://github.com/lukaslueg/built |
-| bumpalo | 3.20.4 | MIT OR Apache-2.0 | — | https://github.com/fitzgen/bumpalo |
-| bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/Lokathor/bytemuck |
-| bytemuck_derive | 1.12.1 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/Lokathor/bytemuck |
-| byteorder | 1.5.1 | Unlicense OR MIT | — | https://github.com/BurntSushi/byteorder |
-| byteorder-lite | 0.1.0 | Unlicense OR MIT | — | https://github.com/image-rs/byteorder-lite |
-| bytes | 1.12.2 | MIT | — | https://github.com/tokio-rs/bytes |
-| c-enum | 0.2.3 | MIT OR Apache-2.0 | — | https://github.com/Phantomical/c-enum.git |
-| calloop | 0.14.5 | MIT | — | https://github.com/Smithay/calloop |
-| calloop-wayland-source | 0.4.2 | MIT | — | https://github.com/smithay/calloop-wayland-source |
-| cast | 0.3.0 | MIT OR Apache-2.0 | — | https://github.com/japaric/cast.rs |
-| cbc | 0.2.1 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/block-modes |
-| cbindgen | 0.28.0 | MPL-2.0 | — | https://github.com/mozilla/cbindgen |
-| cc | 1.14.0 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/cc-rs |
-| cexpr | 0.6.0 | Apache-2.0/MIT | — | https://github.com/jethrogb/rust-cexpr |
-| cfg-if | 1.0.5 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/cfg-if |
-| cfg_aliases | 0.2.2 | MIT | — | https://github.com/katharostech/cfg_aliases |
-| chacha20 | 0.10.2 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/stream-ciphers |
-| ciborium | 0.2.2 | Apache-2.0 | — | https://github.com/enarx/ciborium |
-| ciborium-io | 0.2.2 | Apache-2.0 | — | https://github.com/enarx/ciborium |
-| ciborium-ll | 0.2.2 | Apache-2.0 | — | https://github.com/enarx/ciborium |
-| cipher | 0.5.2 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/traits |
-| clang-sys | 1.9.1 | Apache-2.0 | — | https://github.com/KyleMayes/clang-sys |
-| clap | 4.6.10 | MIT OR Apache-2.0 | — | https://github.com/clap-rs/clap |
-| clap_builder | 4.6.10 | MIT OR Apache-2.0 | — | https://github.com/clap-rs/clap |
-| clap_lex | 1.1.2 | MIT OR Apache-2.0 | — | https://github.com/clap-rs/clap |
-| cmov | 0.5.4 | Apache-2.0 OR MIT | — | https://github.com/RustCrypto/utils |
-| codespan-reporting | 0.13.1 | Apache-2.0 | — | https://github.com/brendanzab/codespan |
-| color_quant | 1.1.0 | MIT | — | https://github.com/image-rs/color_quant.git |
-| concurrent-queue | 2.5.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/concurrent-queue |
-| console_error_panic_hook | 0.1.7 | Apache-2.0/MIT | — | https://github.com/rustwasm/console_error_panic_hook |
-| const-oid | 0.10.3 | Apache-2.0 OR MIT | — | https://github.com/RustCrypto/formats |
-| const-random | 0.1.20 | MIT OR Apache-2.0 | — | https://github.com/tkaitchuck/constrandom |
-| const-random-macro | 0.1.18 | MIT OR Apache-2.0 | — | https://github.com/tkaitchuck/constrandom |
-| convert_case | 0.10.0 | MIT | — | https://github.com/rutrum/convert-case |
-| convert_case | 0.11.0 | MIT | — | https://github.com/rutrum/convert-case |
-| core-foundation | 0.10.1 | MIT OR Apache-2.0 | — | https://github.com/servo/core-foundation-rs |
-| core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 | — | https://github.com/servo/core-foundation-rs |
-| core-graphics | 0.24.0 | MIT OR Apache-2.0 | — | https://github.com/servo/core-foundation-rs |
-| core-graphics-types | 0.2.0 | MIT OR Apache-2.0 | — | https://github.com/servo/core-foundation-rs |
-| core-text | 21.0.0 | MIT OR Apache-2.0 | — | https://github.com/servo/core-foundation-rs |
-| core_detect | 1.0.0 | MIT/Apache-2.0 | — | https://github.com/thomcc/core_detect |
-| core_maths | 0.1.1 | MIT | — | https://github.com/robertbastian/core_maths |
-| coreaudio-rs | 0.14.2 | MIT/Apache-2.0 | — | https://github.com/RustAudio/coreaudio-rs.git |
-| cosmic-text | 0.19.0 | MIT OR Apache-2.0 | — | https://github.com/pop-os/cosmic-text |
-| cpal | 0.18.2 | Apache-2.0 | — | https://github.com/RustAudio/cpal |
-| cpubits | 0.1.1 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/utils |
-| cpufeatures | 0.3.2 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/utils |
-| crc32fast | 1.5.6 | MIT OR Apache-2.0 | — | https://github.com/srijs/rust-crc32fast |
-| criterion | 0.8.2 | Apache-2.0 OR MIT | — | https://github.com/criterion-rs/criterion.rs |
-| criterion-plot | 0.8.2 | Apache-2.0 OR MIT | — | https://github.com/criterion-rs/criterion.rs |
-| crossbeam-deque | 0.8.8 | MIT OR Apache-2.0 | — | https://github.com/crossbeam-rs/crossbeam |
-| crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 | — | https://github.com/crossbeam-rs/crossbeam |
-| crossbeam-queue | 0.3.14 | MIT OR Apache-2.0 | — | https://github.com/crossbeam-rs/crossbeam |
-| crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | — | https://github.com/crossbeam-rs/crossbeam |
-| crunchy | 0.2.4 | MIT | — | https://github.com/eira-fransham/crunchy |
-| crypto-common | 0.2.2 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/traits |
-| ctor | 1.0.15 | Apache-2.0 OR MIT | — | https://github.com/mmastrac/linktime |
-| ctutils | 0.4.9 | Apache-2.0 OR MIT | — | https://github.com/RustCrypto/utils |
-| dasp_sample | 0.11.0 | MIT OR Apache-2.0 | — | https://github.com/rustaudio/sample.git |
-| data-url | 0.3.2 | MIT OR Apache-2.0 | — | https://github.com/servo/rust-url |
-| deranged | 0.5.9 | MIT OR Apache-2.0 | — | https://github.com/jhpratt/deranged |
-| derive_more | 2.1.1 | MIT | — | https://github.com/JelteF/derive_more |
-| derive_more-impl | 2.1.1 | MIT | — | https://github.com/JelteF/derive_more |
-| digest | 0.11.3 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/traits |
-| dirs | 6.0.0 | MIT OR Apache-2.0 | — | https://github.com/soc/dirs-rs |
-| dirs-sys | 0.5.0 | MIT OR Apache-2.0 | — | https://github.com/dirs-dev/dirs-sys-rs |
-| dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| displaydoc | 0.2.7 | MIT OR Apache-2.0 | — | https://github.com/yaahc/displaydoc |
-| dlib | 0.5.3 | MIT | — | https://github.com/elinorbgr/dlib |
-| document-features | 0.2.12 | MIT OR Apache-2.0 | — | https://github.com/slint-ui/document-features |
-| downcast-rs | 1.2.1 | MIT/Apache-2.0 | — | https://github.com/marcianx/downcast-rs |
-| dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 | — | https://gitlab.com/kornelski/dunce |
-| dwrote | 0.11.5 | MPL-2.0 | — | https://github.com/servo/dwrote-rs |
-| dyn-clone | 1.0.20 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/dyn-clone |
-| either | 1.19.0 | MIT OR Apache-2.0 | — | https://github.com/rayon-rs/either |
-| embed-resource | 3.0.12 | MIT | — | https://github.com/nabijaczleweli/rust-embed-resource |
-| encoding_rs | 0.8.44 | (Apache-2.0 OR MIT) AND BSD-3-Clause | — | https://github.com/hsivonen/encoding_rs |
-| endi | 1.1.1 | MIT | — | https://github.com/zeenix/endi |
-| enumflags2 | 0.7.12 | MIT OR Apache-2.0 | — | https://github.com/meithecatte/enumflags2 |
-| enumflags2_derive | 0.7.12 | MIT OR Apache-2.0 | — | https://github.com/meithecatte/enumflags2 |
-| enumn | 0.1.14 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/enumn |
-| equator | 0.4.2 | MIT | — | https://github.com/sarah-ek/equator/ |
-| equator-macro | 0.4.2 | MIT | — | https://github.com/sarah-ek/equator/ |
-| equivalent | 1.0.3 | Apache-2.0 OR MIT | — | https://github.com/indexmap-rs/equivalent |
-| errno | 0.3.15 | MIT OR Apache-2.0 | — | https://github.com/lambda-fairy/rust-errno |
-| etagere | 0.2.15 | MIT/Apache-2.0 | — | https://github.com/nical/etagere |
-| euclid | 0.22.14 | MIT OR Apache-2.0 | — | https://github.com/servo/euclid |
-| event-listener | 5.4.2 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/event-listener |
-| event-listener-strategy | 0.5.4 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/event-listener-strategy |
-| exr | 1.74.3 | BSD-3-Clause | — | https://github.com/johannesvollmer/exrs |
-| fastrand | 2.5.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/fastrand |
-| fax | 0.2.7 | MIT | — | https://github.com/pdf-rs/fax |
-| fdeflate | 0.3.7 | MIT OR Apache-2.0 | — | https://github.com/image-rs/fdeflate |
-| ffmpeg-next | 9.1.0 | WTFPL | — | https://github.com/zmwangx/rust-ffmpeg |
-| ffmpeg-sys-next | 9.1.1 | WTFPL | — | https://github.com/zmwangx/rust-ffmpeg-sys |
-| filedescriptor | 0.8.3 | MIT | — | https://github.com/wezterm/wezterm |
-| find-msvc-tools | 0.1.18 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/cc-rs |
-| fixedbitset | 0.5.9 | MIT OR Apache-2.0 | — | https://github.com/petgraph/fixedbitset |
-| flate2 | 1.1.11 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/flate2-rs |
-| float-cmp | 0.9.0 | MIT | — | https://github.com/mikedilger/float-cmp |
-| float-ord | 0.3.2 | MIT / Apache-2.0 | — | https://github.com/notriddle/rust-float-ord |
-| flume | 0.12.0 | Apache-2.0/MIT | — | https://github.com/zesterer/flume |
-| fnv | 1.0.7 | Apache-2.0 / MIT | — | https://github.com/servo/rust-fnv |
-| foldhash | 0.2.0 | Zlib | — | https://github.com/orlp/foldhash |
-| font-types | 0.11.3 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations |
-| font-types | 0.12.7 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations |
-| fontconfig-parser | 0.5.9 | MIT | — | https://github.com/Riey/fontconfig-parser |
-| fontdb | 0.23.0 | MIT | — | https://github.com/RazrFalcon/fontdb |
-| fontdb | 0.24.0 | MIT | — | https://github.com/RazrFalcon/fontdb |
-| foreign-types | 0.5.0 | MIT/Apache-2.0 | — | https://github.com/sfackler/foreign-types |
-| foreign-types-macros | 0.2.4 | MIT/Apache-2.0 | — | https://github.com/sfackler/foreign-types |
-| foreign-types-shared | 0.3.1 | MIT/Apache-2.0 | — | https://github.com/sfackler/foreign-types |
-| form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | — | https://github.com/servo/rust-url |
-| freetype-sys | 0.20.1 | MIT | — | https://github.com/PistonDevelopers/freetype-sys.git |
-| futures | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs |
-| futures-channel | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs |
-| futures-concurrency | 7.7.1 | MIT OR Apache-2.0 | — | https://github.com/yoshuawuyts/futures-concurrency |
-| futures-core | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs |
-| futures-executor | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs |
-| futures-io | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs |
-| futures-lite | 2.7.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/futures-lite |
-| futures-macro | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs |
-| futures-sink | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs |
-| futures-task | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs |
-| futures-util | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs |
-| gethostname | 1.1.0 | Apache-2.0 | — | https://codeberg.org/swsnr/gethostname.rs.git |
-| getrandom | 0.2.17 | MIT OR Apache-2.0 | — | https://github.com/rust-random/getrandom |
-| getrandom | 0.3.4 | MIT OR Apache-2.0 | — | https://github.com/rust-random/getrandom |
-| getrandom | 0.4.4 | MIT OR Apache-2.0 | — | https://github.com/rust-random/getrandom |
-| gif | 0.14.2 | MIT OR Apache-2.0 | — | https://github.com/image-rs/image-gif |
-| gimli | 0.34.1 | MIT OR Apache-2.0 | — | https://github.com/gimli-rs/gimli |
-| gl_generator | 0.14.0 | Apache-2.0 | — | https://github.com/brendanzab/gl-rs/ |
-| glob | 0.3.4 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/glob |
-| glow | 0.18.0 | MIT OR Apache-2.0 OR Zlib | — | https://github.com/grovesNL/glow |
-| glutin_wgl_sys | 0.6.1 | Apache-2.0 | — | https://github.com/rust-windowing/glutin |
-| gpu-allocator | 0.28.0 | MIT OR Apache-2.0 | — | https://github.com/Traverse-Research/gpu-allocator |
-| gpui | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui-macros | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_bench_metrics | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_derive_refineable | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_http_client | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_platform | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_platform_apple | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_platform_ios | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_platform_linux | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_platform_macos | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_platform_web | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_platform_windows | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_refineable | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_renderer_d3d11 | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_renderer_wgpu | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_scheduler | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_shared_string | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_sum_tree | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| gpui_util | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui |
-| half | 2.7.1 | MIT OR Apache-2.0 | — | https://github.com/VoidStarKat/half-rs |
-| harfrust | 0.5.2 | MIT | — | https://github.com/harfbuzz/harfrust |
-| harfrust | 0.12.0 | MIT | — | https://github.com/harfbuzz/harfrust |
-| hash32 | 0.3.1 | MIT OR Apache-2.0 | — | https://github.com/japaric/hash32 |
-| hashbrown | 0.14.5 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/hashbrown |
-| hashbrown | 0.16.1 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/hashbrown |
-| hashbrown | 0.17.2 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/hashbrown |
-| heapless | 0.9.4 | MIT OR Apache-2.0 | — | https://github.com/rust-embedded/heapless |
-| heck | 0.4.1 | MIT OR Apache-2.0 | — | https://github.com/withoutboats/heck |
-| heck | 0.5.0 | MIT OR Apache-2.0 | — | https://github.com/withoutboats/heck |
-| hermit-abi | 0.5.3 | MIT OR Apache-2.0 | — | https://github.com/hermit-os/hermit-rs |
-| hex | 0.4.3 | MIT OR Apache-2.0 | — | https://github.com/KokaKiwi/rust-hex |
-| hkdf | 0.13.0 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/KDFs/ |
-| hmac | 0.13.0 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/MACs |
-| http | 1.6.0 | MIT OR Apache-2.0 | — | https://github.com/hyperium/http |
-| http-body | 1.1.0 | MIT | — | https://github.com/hyperium/http-body |
-| hybrid-array | 0.4.16 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/hybrid-array |
-| icu_collections | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| icu_locale_core | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| icu_locale_fallback | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| icu_locale_fallback_data | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| icu_normalizer | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| icu_normalizer_data | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| icu_properties | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| icu_properties_data | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| icu_provider | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| icu_segmenter | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| icu_segmenter_data | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| idna | 1.1.0 | MIT OR Apache-2.0 | — | https://github.com/servo/rust-url/ |
-| idna_adapter | 1.2.2 | Apache-2.0 OR MIT | — | https://github.com/hsivonen/idna_adapter |
-| image | 0.25.10 | MIT OR Apache-2.0 | — | https://github.com/image-rs/image |
-| image-webp | 0.2.5 | MIT OR Apache-2.0 | — | https://github.com/image-rs/image-webp |
-| imagesize | 0.15.0 | MIT | — | https://github.com/Roughsketch/imagesize |
-| imgref | 1.12.3 | CC0-1.0 OR Apache-2.0 | — | https://github.com/kornelski/imgref |
-| indexmap | 2.15.0 | Apache-2.0 OR MIT | — | https://github.com/indexmap-rs/indexmap |
-| inout | 0.2.6 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/utils |
-| interpolate_name | 0.2.4 | MIT | — | https://github.com/lu-zero/interpolate_name |
-| inventory | 0.3.27 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/inventory |
-| is-docker | 0.2.0 | MIT | — | https://github.com/TheLarkInn/is-docker |
-| is-wsl | 0.4.0 | MIT | — | https://github.com/TheLarkInn/is-wsl |
-| itertools | 0.13.0 | MIT OR Apache-2.0 | — | https://github.com/rust-itertools/itertools |
-| itertools | 0.14.0 | MIT OR Apache-2.0 | — | https://github.com/rust-itertools/itertools |
-| itoa | 1.0.19 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/itoa |
-| jiff | 0.2.46 | Unlicense OR MIT | — | https://github.com/BurntSushi/jiff |
-| jiff-core | 0.1.8 | Unlicense OR MIT | — | https://github.com/BurntSushi/jiff |
-| jiff-static | 0.2.46 | Unlicense OR MIT | — | https://github.com/BurntSushi/jiff |
-| jiff-tzdb | 0.1.10 | Unlicense OR MIT | — | https://github.com/BurntSushi/jiff |
-| jiff-tzdb-platform | 0.1.3 | Unlicense OR MIT | — | https://github.com/BurntSushi/jiff |
-| jni | 0.22.5 | MIT OR Apache-2.0 | — | https://github.com/jni-rs/jni-rs |
-| jni-macros | 0.22.5 | MIT OR Apache-2.0 | — | https://github.com/jni-rs/jni-rs |
-| jni-sys | 0.3.1 | MIT OR Apache-2.0 | — | https://github.com/jni-rs/jni-sys |
-| jni-sys | 0.4.1 | MIT OR Apache-2.0 | — | https://github.com/jni-rs/jni-sys |
-| jni-sys-macros | 0.4.1 | MIT OR Apache-2.0 | — | https://github.com/jni-rs/jni-sys |
-| jobserver | 0.1.36 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/jobserver-rs |
-| js-sys | 0.3.107 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys |
-| khronos-egl | 6.0.0 | MIT/Apache-2.0 | — | https://github.com/timothee-haudebourg/khronos-egl |
-| khronos_api | 3.1.0 | Apache-2.0 | — | https://github.com/brendanzab/gl-rs/ |
-| kurbo | 0.13.1 | Apache-2.0 OR MIT | — | https://github.com/linebender/kurbo |
-| lazy_static | 1.5.1 | MIT OR Apache-2.0 | — | https://github.com/rust-lang-nursery/lazy-static.rs |
-| lebe | 0.5.3 | BSD-3-Clause | — | https://github.com/johannesvollmer/lebe |
-| libc | 0.2.191 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/libc |
-| libfuzzer-sys | 0.4.13 | (MIT OR Apache-2.0) AND NCSA | — | https://github.com/rust-fuzz/libfuzzer |
-| libloading | 0.8.9 | ISC | — | https://github.com/nagisa/rust_libloading/ |
-| libm | 0.2.16 | MIT | — | https://github.com/rust-lang/compiler-builtins |
-| libredox | 0.1.25 | MIT | — | https://gitlab.redox-os.org/redox-os/libredox.git |
-| linebender_resource_handle | 0.1.1 | Apache-2.0 OR MIT | — | https://github.com/linebender/raw_resource_handle |
-| link-section | 0.19.5 | Apache-2.0 OR MIT | — | https://github.com/mmastrac/linktime |
-| linktime-proc-macro | 0.2.3 | Apache-2.0 OR MIT | — | https://github.com/mmastrac/linktime |
-| linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | — | https://github.com/sunfishcode/linux-raw-sys |
-| litemap | 0.8.3 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| litrs | 1.1.0 | MIT OR Apache-2.0 | — | https://github.com/LukasKalbertodt/litrs |
-| lock_api | 0.4.14 | MIT OR Apache-2.0 | — | https://github.com/Amanieu/parking_lot |
-| log | 0.4.35 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/log |
-| loop9 | 0.1.5 | MIT | — | https://gitlab.com/kornelski/loop9.git |
-| lyon_geom | 1.0.20 | MIT OR Apache-2.0 | — | https://github.com/nical/lyon |
-| lyon_path | 1.0.19 | MIT OR Apache-2.0 | — | https://github.com/nical/lyon |
-| mac-notification-sys | 0.6.16 | MIT/Apache-2.0 | — | https://github.com/h4llow3En/mac-notification-sys |
-| mach2 | 0.6.0 | BSD-2-Clause OR MIT OR Apache-2.0 | — | https://github.com/JohnTitor/mach2 |
-| macro_rules_attribute | 0.2.3 | Apache-2.0 OR MIT OR Zlib | — | https://github.com/danielhenrymantilla/macro_rules_attribute-rs |
-| macro_rules_attribute-proc_macro | 0.2.3 | Apache-2.0 OR MIT OR Zlib | — | https://github.com/danielhenrymantilla/macro_rules_attribute-rs |
-| maybe-rayon | 0.1.1 | MIT | — | https://github.com/shssoichiro/maybe-rayon |
-| md-5 | 0.11.0 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/hashes |
-| memchr | 2.8.4 | Unlicense OR MIT | — | https://github.com/BurntSushi/memchr |
-| memmap2 | 0.9.12 | MIT OR Apache-2.0 | — | https://github.com/RazrFalcon/memmap2-rs |
-| memoffset | 0.9.1 | MIT | — | https://github.com/Gilnaa/memoffset |
-| minimal-lexical | 0.2.1 | MIT/Apache-2.0 | — | https://github.com/Alexhuszagh/minimal-lexical |
-| miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 | — | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
-| miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | — | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
-| mio | 1.2.6 | MIT | — | https://github.com/tokio-rs/mio |
-| moxcms | 0.8.2 | BSD-3-Clause OR Apache-2.0 | — | https://github.com/awxkee/moxcms.git |
-| multiversion | 0.8.1 | MIT OR Apache-2.0 | — | https://github.com/calebzulawski/multiversion |
-| multiversion-macros | 0.8.1 | MIT OR Apache-2.0 | — | https://github.com/calebzulawski/multiversion |
-| multiversion_no_op | 1.0.0 | Apache-2.0 OR MIT | — | https://github.com/hsivonen/multiversion_no_op |
-| naga | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu |
-| naga-types | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu |
-| ndk | 0.9.0 | MIT OR Apache-2.0 | — | https://github.com/rust-mobile/ndk |
-| ndk-context | 0.1.1 | MIT OR Apache-2.0 | — | https://github.com/rust-windowing/android-ndk-rs |
-| ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 | — | https://github.com/rust-mobile/ndk |
-| new_debug_unreachable | 1.0.6 | MIT | — | https://github.com/mbrubeck/rust-debug-unreachable |
-| no_std_io2 | 0.9.4 | Apache-2.0 OR MIT | — | https://github.com/wcampbell0x2a/no-std-io2 |
-| nom | 7.1.3 | MIT | — | https://github.com/Geal/nom |
-| nom | 8.0.0 | MIT | — | https://github.com/rust-bakery/nom |
-| noop_proc_macro | 0.3.0 | MIT | — | https://github.com/lu-zero/noop_proc_macro |
-| notify-rust | 4.19.0 | MIT OR Apache-2.0 | — | https://github.com/hoodie/notify-rust |
-| ntapi | 0.4.3 | Apache-2.0 OR MIT | — | https://github.com/MSxDOS/ntapi |
-| num | 0.4.3 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num |
-| num-bigint | 0.4.8 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-bigint |
-| num-bigint-dig | 0.9.1 | MIT/Apache-2.0 | — | https://github.com/dignifiedquire/num-bigint |
-| num-complex | 0.4.6 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-complex |
-| num-conv | 0.2.2 | MIT OR Apache-2.0 | — | https://github.com/jhpratt/num-conv |
-| num-derive | 0.4.2 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-derive |
-| num-integer | 0.1.47 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-integer |
-| num-iter | 0.1.46 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-iter |
-| num-rational | 0.4.2 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-rational |
-| num-traits | 0.2.19 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-traits |
-| num_cpus | 1.17.0 | MIT OR Apache-2.0 | — | https://github.com/seanmonstar/num_cpus |
-| num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 | — | https://github.com/illicitonion/num_enum |
-| num_enum_derive | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 | — | https://github.com/illicitonion/num_enum |
-| objc-sys | 0.3.5 | MIT | — | https://github.com/madsmtm/objc2 |
-| objc2 | 0.5.3 | MIT | — | https://github.com/madsmtm/objc2 |
-| objc2 | 0.6.5 | MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-app-kit | 0.2.2 | MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-app-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-audio-toolbox | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-avf-audio | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-core-audio | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-core-audio-types | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-core-data | 0.2.2 | MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-core-graphics | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-core-image | 0.2.2 | MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-core-text | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-core-video | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-encode | 4.1.0 | MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-foundation | 0.2.2 | MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-foundation | 0.3.2 | MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-io-surface | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-metal | 0.2.2 | MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-metal | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-quartz-core | 0.2.2 | MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-quartz-core | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-security | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-ui-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-uniform-type-identifiers | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| objc2-user-notifications | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 |
-| object | 0.40.0 | Apache-2.0 OR MIT | — | https://github.com/gimli-rs/object |
-| once_cell | 1.21.4 | MIT OR Apache-2.0 | — | https://github.com/matklad/once_cell |
-| oo7 | 0.7.3 | MIT | — | https://github.com/linux-credentials/oo7 |
-| oorandom | 11.1.5 | MIT | — | https://hg.sr.ht/~icefox/oorandom |
-| open | 5.4.5 | MIT | — | https://github.com/Byron/open-rs |
-| option-ext | 0.2.0 | MPL-2.0 | — | https://github.com/soc/option-ext.git |
-| ordered-float | 5.5.1 | MIT | — | https://github.com/reem/rust-ordered-float |
-| ordered-stream | 0.2.0 | MIT OR Apache-2.0 | — | https://github.com/danieldg/ordered-stream |
-| owned_ttf_parser | 0.25.1 | Apache-2.0 | — | https://github.com/alexheretic/owned-ttf-parser |
-| page_size | 0.6.0 | MIT/Apache-2.0 | — | https://github.com/Elzair/page_size_rs |
-| parking | 2.2.1 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/parking |
-| parking_lot | 0.12.5 | MIT OR Apache-2.0 | — | https://github.com/Amanieu/parking_lot |
-| parking_lot_core | 0.9.12 | MIT OR Apache-2.0 | — | https://github.com/Amanieu/parking_lot |
-| paste | 1.0.15 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/paste |
-| pastey | 0.1.1 | MIT OR Apache-2.0 | — | https://github.com/as1100k/pastey |
-| pastey | 0.2.3 | MIT OR Apache-2.0 | — | https://github.com/as1100k/pastey |
-| pathfinder_geometry | 0.5.1 | MIT/Apache-2.0 | — | https://github.com/servo/pathfinder |
-| pathfinder_simd | 0.5.7 | MIT OR Apache-2.0 | — | https://github.com/servo/pathfinder |
-| pbkdf2 | 0.13.0 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/password-hashes |
-| percent-encoding | 2.3.2 | MIT OR Apache-2.0 | — | https://github.com/servo/rust-url/ |
-| perf-event-data | 0.1.8 | MIT OR Apache-2.0 | — | https://github.com/Phantomical/perf-event-data.git |
-| perf-event-open-sys2 | 5.0.6 | MIT OR Apache-2.0 | — | https://github.com/Phantomical/perf-event.git |
-| perf-event2 | 0.7.4 | MIT OR Apache-2.0 | — | https://github.com/Phantomical/perf-event.git |
-| phf | 0.13.1 | MIT | — | https://github.com/rust-phf/rust-phf |
-| phf_generator | 0.13.1 | MIT | — | https://github.com/rust-phf/rust-phf |
-| phf_macros | 0.13.1 | MIT | — | https://github.com/rust-phf/rust-phf |
-| phf_shared | 0.13.1 | MIT | — | https://github.com/rust-phf/rust-phf |
-| pico-args | 0.5.0 | MIT | — | https://github.com/RazrFalcon/pico-args |
-| pin-project | 1.2.0 | Apache-2.0 OR MIT | — | https://github.com/taiki-e/pin-project |
-| pin-project-internal | 1.2.0 | Apache-2.0 OR MIT | — | https://github.com/taiki-e/pin-project |
-| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT | — | https://github.com/taiki-e/pin-project-lite |
-| piper | 0.2.5 | MIT OR Apache-2.0 | — | https://github.com/smol-rs/piper |
-| pkg-config | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/pkg-config-rs |
-| plotters | 0.3.7 | MIT | — | https://github.com/plotters-rs/plotters |
-| plotters-backend | 0.3.7 | MIT | — | https://github.com/plotters-rs/plotters |
-| plotters-svg | 0.3.7 | MIT | — | https://github.com/plotters-rs/plotters.git |
-| png | 0.18.1 | MIT OR Apache-2.0 | — | https://github.com/image-rs/image-png |
-| polling | 3.12.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/polling |
-| pollster | 0.2.5 | Apache-2.0/MIT | — | https://github.com/zesterer/pollster |
-| pollster | 0.4.0 | Apache-2.0/MIT | — | https://github.com/zesterer/pollster |
-| polycool | 0.4.0 | MIT OR Apache-2.0 | — | https://github.com/linebender/kurbo |
-| portable-atomic | 1.15.0 | Apache-2.0 OR MIT | — | https://github.com/taiki-e/portable-atomic |
-| portable-atomic-util | 0.2.8 | Apache-2.0 OR MIT | — | https://github.com/taiki-e/portable-atomic-util |
-| postage | 0.5.0 | MIT | — | https://github.com/austinjones/postage-rs |
-| potential_utf | 0.1.6 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| powerfmt | 0.2.1 | MIT OR Apache-2.0 | — | https://github.com/jhpratt/powerfmt |
-| ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 | — | https://github.com/cryptocorrosion/cryptocorrosion |
-| presser | 0.3.1 | MIT OR Apache-2.0 | — | https://github.com/EmbarkStudios/presser |
-| primal-check | 0.3.4 | MIT OR Apache-2.0 | — | https://github.com/huonw/primal |
-| proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 | — | https://github.com/bkchr/proc-macro-crate |
-| proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/proc-macro2 |
-| profiling | 1.0.18 | MIT OR Apache-2.0 | — | https://github.com/aclysma/profiling |
-| profiling-procmacros | 1.0.18 | MIT OR Apache-2.0 | — | https://github.com/aclysma/profiling |
-| proptest | 1.12.0 | MIT OR Apache-2.0 | — | https://github.com/proptest-rs/proptest |
-| proptest-macro | 0.6.0 | MIT OR Apache-2.0 | — | https://github.com/proptest-rs/proptest |
-| pxfm | 0.2.2 | BSD-3-Clause OR Apache-2.0 | — | https://github.com/awxkee/pxfm |
-| qoi | 0.4.1 | MIT/Apache-2.0 | — | https://github.com/aldanor/qoi-rust |
-| quick-error | 1.2.3 | MIT/Apache-2.0 | — | http://github.com/tailhook/quick-error |
-| quick-error | 2.0.1 | MIT/Apache-2.0 | — | http://github.com/tailhook/quick-error |
-| quick-xml | 0.41.0 | MIT | — | https://github.com/tafia/quick-xml |
-| quote | 1.0.47 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/quote |
-| r-efi | 5.3.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | — | https://github.com/r-efi/r-efi |
-| r-efi | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | — | https://github.com/r-efi/r-efi |
-| rand | 0.8.8 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand |
-| rand | 0.9.5 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand |
-| rand | 0.10.5 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand |
-| rand_chacha | 0.3.1 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand |
-| rand_chacha | 0.9.0 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand |
-| rand_core | 0.6.4 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand |
-| rand_core | 0.9.5 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand |
-| rand_core | 0.10.1 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand_core |
-| rand_xorshift | 0.5.0 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rngs |
-| range-alloc | 0.1.5 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/range-alloc |
-| rangemap | 1.9.0 | MIT/Apache-2.0 | — | https://github.com/jeffparsons/rangemap |
-| rav1e | 0.8.1 | BSD-2-Clause | — | https://github.com/xiph/rav1e/ |
-| ravif | 0.13.0 | BSD-3-Clause | — | https://github.com/kornelski/cavif-rs |
-| raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib | — | https://github.com/rust-windowing/raw-window-handle |
-| raw-window-metal | 1.1.0 | MIT OR Apache-2.0 | — | https://github.com/rust-windowing/raw-window-metal |
-| rayon | 1.12.0 | MIT OR Apache-2.0 | — | https://github.com/rayon-rs/rayon |
-| rayon-core | 1.13.0 | MIT OR Apache-2.0 | — | https://github.com/rayon-rs/rayon |
-| read-fonts | 0.37.0 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations |
-| read-fonts | 0.41.0 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations |
-| read-fonts | 0.47.0 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations |
-| redox_syscall | 0.5.18 | MIT | — | https://gitlab.redox-os.org/redox-os/syscall |
-| redox_users | 0.5.3 | MIT | — | https://gitlab.redox-os.org/redox-os/users |
-| ref-cast | 1.0.27 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/ref-cast |
-| ref-cast-impl | 1.0.27 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/ref-cast |
-| regex | 1.13.2 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/regex |
-| regex-automata | 0.4.19 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/regex |
-| regex-syntax | 0.8.12 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/regex |
-| renderdoc-sys | 1.1.0 | MIT OR Apache-2.0 | — | https://github.com/ebkalderon/renderdoc-rs |
-| resvg | 0.49.0 | Apache-2.0 OR MIT | — | https://github.com/linebender/resvg |
-| rgb | 0.8.53 | MIT | — | https://github.com/kornelski/rust-rgb |
-| ring | 0.17.14 | Apache-2.0 AND ISC | — | https://github.com/briansmith/ring |
-| roxmltree | 0.21.3 | MIT OR Apache-2.0 | — | https://github.com/RazrFalcon/roxmltree |
-| rustc-demangle | 0.1.28 | MIT/Apache-2.0 | — | https://github.com/rust-lang/rustc-demangle |
-| rustc-hash | 1.1.0 | Apache-2.0/MIT | — | https://github.com/rust-lang-nursery/rustc-hash |
-| rustc-hash | 2.1.5 | Apache-2.0 OR MIT | — | https://github.com/rust-lang/rustc-hash |
-| rustc_version | 0.4.1 | MIT OR Apache-2.0 | — | https://github.com/djc/rustc-version-rs |
-| rustfft | 6.4.1 | MIT OR Apache-2.0 | — | https://github.com/ejmahler/RustFFT |
-| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | — | https://github.com/bytecodealliance/rustix |
-| rustls | 0.23.49 | Apache-2.0 OR ISC OR MIT | — | https://github.com/rustls/rustls |
-| rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 | — | https://github.com/rustls/pki-types |
-| rustls-webpki | 0.103.17 | ISC | — | https://github.com/rustls/webpki |
-| rustversion | 1.0.23 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/rustversion |
-| rusty-fork | 0.3.1 | MIT/Apache-2.0 | — | https://github.com/altsysrq/rusty-fork |
-| ryu | 1.0.23 | Apache-2.0 OR BSL-1.0 | — | https://github.com/dtolnay/ryu |
-| same-file | 1.0.6 | Unlicense/MIT | — | https://github.com/BurntSushi/same-file |
-| schemars | 1.2.3 | MIT | — | https://github.com/GREsau/schemars |
-| schemars_derive | 1.2.3 | MIT | — | https://github.com/GREsau/schemars |
-| scoped-tls | 1.0.1 | MIT/Apache-2.0 | — | https://github.com/alexcrichton/scoped-tls |
-| scopeguard | 1.2.0 | MIT OR Apache-2.0 | — | https://github.com/bluss/scopeguard |
-| seahash | 4.1.0 | MIT | — | https://gitlab.redox-os.org/redox-os/seahash |
-| self_cell | 1.3.0 | Apache-2.0 OR GPL-2.0-only | — | https://github.com/Voultapher/self_cell |
-| semver | 1.0.28 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/semver |
-| serde | 1.0.230 | MIT OR Apache-2.0 | — | https://github.com/serde-rs/serde |
-| serde_bytes | 0.11.19 | MIT OR Apache-2.0 | — | https://github.com/serde-rs/bytes |
-| serde_core | 1.0.230 | MIT OR Apache-2.0 | — | https://github.com/serde-rs/serde |
-| serde_derive | 1.0.230 | MIT OR Apache-2.0 | — | https://github.com/serde-rs/serde |
-| serde_derive_internals | 0.30.0 | MIT OR Apache-2.0 | — | https://github.com/serde-rs/serde |
-| serde_json | 1.0.157 | MIT OR Apache-2.0 | — | https://github.com/serde-rs/json |
-| serde_repr | 0.1.21 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/serde-repr |
-| serde_spanned | 0.6.9 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml |
-| serde_spanned | 1.1.3 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml |
-| serde_urlencoded | 0.7.1 | MIT/Apache-2.0 | — | https://github.com/nox/serde_urlencoded |
-| sha1_smol | 1.0.1 | BSD-3-Clause | — | https://github.com/mitsuhiko/sha1-smol |
-| sha2 | 0.11.3 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/hashes |
-| shlex | 2.0.1 | MIT OR Apache-2.0 | — | https://github.com/comex/rust-shlex |
-| signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 | — | https://github.com/vorner/signal-hook |
-| simd-adler32 | 0.3.10 | MIT | — | https://github.com/mcountryman/simd-adler32 |
-| simd_cesu8 | 1.2.1 | Apache-2.0 OR MIT | — | https://github.com/seancroach/simd_cesu8 |
-| simd_helpers | 0.1.1 | MIT | — | https://github.com/lu-zero/simd_helpers |
-| simdutf8 | 0.1.5 | MIT OR Apache-2.0 | — | https://github.com/rusticstuff/simdutf8 |
-| simplecss | 0.2.2 | Apache-2.0 OR MIT | — | https://github.com/linebender/simplecss |
-| siphasher | 1.0.5 | MIT OR Apache-2.0 | — | https://github.com/jedisct1/rust-siphash |
-| skrifa | 0.40.0 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations |
-| skrifa | 0.44.0 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations |
-| skrifa | 0.50.0 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations |
-| slab | 0.4.12 | MIT | — | https://github.com/tokio-rs/slab |
-| slotmap | 1.1.1 | Zlib | — | https://github.com/orlp/slotmap |
-| smallvec | 1.16.6 | MIT OR Apache-2.0 | — | https://github.com/smallvec/smallvec |
-| smol | 2.0.2 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/smol |
-| smol_str | 0.3.7 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/rust-analyzer/tree/master/lib/smol_str |
-| socket2 | 0.6.7 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/socket2 |
-| spin | 0.9.9 | MIT | — | https://github.com/mvdnes/spin-rs.git |
-| spin | 0.10.1 | MIT | — | https://github.com/mvdnes/spin-rs.git |
-| spirv | 0.4.0+sdk-1.4.341.0 | Apache-2.0 | — | https://github.com/gfx-rs/rspirv |
-| stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 | — | https://github.com/storyyeller/stable_deref_trait |
-| static_assertions | 1.1.0 | MIT OR Apache-2.0 | — | https://github.com/nvzqz/static-assertions-rs |
-| strength_reduce | 0.2.4 | MIT OR Apache-2.0 | — | http://github.com/ejmahler/strength_reduce |
-| strict-num | 0.1.1 | MIT | — | https://github.com/RazrFalcon/strict-num |
-| strum | 0.28.0 | MIT | — | https://github.com/Peternator7/strum |
-| strum_macros | 0.28.0 | MIT | — | https://github.com/Peternator7/strum |
-| subtle | 2.6.1 | BSD-3-Clause | — | https://github.com/dalek-cryptography/subtle |
-| svg_fmt | 0.4.5 | MIT/Apache-2.0 | — | https://github.com/nical/rust_debug |
-| svgtypes | 0.16.2 | Apache-2.0 OR MIT | — | https://github.com/linebender/svgtypes |
-| swash | 0.2.11 | Apache-2.0 OR MIT | — | https://github.com/dfrg/swash |
-| syn | 2.0.119 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/syn |
-| syn | 3.0.10 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/syn |
-| synstructure | 0.14.0 | MIT | — | https://github.com/mystor/synstructure |
-| sys-locale | 0.3.2 | MIT OR Apache-2.0 | — | https://github.com/1Password/sys-locale |
-| sysinfo | 0.31.4 | MIT | — | https://github.com/GuillaumeGomez/sysinfo |
-| taffy | 0.16.1 | MIT | — | https://github.com/DioxusLabs/taffy |
-| target-features | 0.1.6 | MIT OR Apache-2.0 | — | https://github.com/calebzulawski/target-features |
-| tauri-winrt-notification | 0.8.1 | MIT OR Apache-2.0 | — | https://github.com/tauri-apps/winrt-notification |
-| tempfile | 3.27.0 | MIT OR Apache-2.0 | — | https://github.com/Stebalien/tempfile |
-| termcolor | 1.4.1 | Unlicense OR MIT | — | https://github.com/BurntSushi/termcolor |
-| thiserror | 1.0.69 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/thiserror |
-| thiserror | 2.0.21 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/thiserror |
-| thiserror-impl | 1.0.69 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/thiserror |
-| thiserror-impl | 2.0.21 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/thiserror |
-| tiff | 0.11.3 | MIT | — | https://github.com/image-rs/image-tiff |
-| time | 0.3.55 | MIT OR Apache-2.0 | — | https://github.com/time-rs/time |
-| time-core | 0.1.9 | MIT OR Apache-2.0 | — | https://github.com/time-rs/time |
-| tiny-keccak | 2.0.2 | CC0-1.0 | — | — |
-| tiny-skia | 0.12.0 | BSD-3-Clause | — | https://github.com/linebender/tiny-skia |
-| tiny-skia-path | 0.12.0 | BSD-3-Clause | — | https://github.com/linebender/tiny-skia/tree/master/path |
-| tinystr | 0.8.5 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| tinytemplate | 1.2.1 | Apache-2.0 OR MIT | — | https://github.com/bheisler/TinyTemplate |
-| tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/Lokathor/tinyvec |
-| tokio | 1.54.2 | MIT | — | https://github.com/tokio-rs/tokio |
-| toml | 0.8.23 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml |
-| toml | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml |
-| toml_datetime | 0.6.11 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml |
-| toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml |
-| toml_edit | 0.22.27 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml |
-| toml_edit | 0.25.22+spec-1.1.0 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml |
-| toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml |
-| toml_write | 0.1.2 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml |
-| toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml |
-| tracing | 0.1.45 | MIT | — | https://github.com/tokio-rs/tracing |
-| tracing-attributes | 0.1.32 | MIT | — | https://github.com/tokio-rs/tracing |
-| tracing-core | 0.1.37 | MIT | — | https://github.com/tokio-rs/tracing |
-| transpose | 0.2.3 | MIT OR Apache-2.0 | — | https://github.com/ejmahler/transpose |
-| ttf-parser | 0.25.1 | MIT OR Apache-2.0 | — | https://github.com/harfbuzz/ttf-parser |
-| typenum | 1.20.1 | MIT OR Apache-2.0 | — | https://github.com/paholg/typenum |
-| uds_windows | 1.2.1 | MIT | — | https://github.com/haraldh/rust_uds_windows |
-| unarray | 0.1.4 | MIT OR Apache-2.0 | — | https://github.com/cameron1024/unarray |
-| unicode-bidi | 0.3.18 | MIT OR Apache-2.0 | — | https://github.com/servo/unicode-bidi |
-| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | — | https://github.com/dtolnay/unicode-ident |
-| unicode-linebreak | 0.1.5 | Apache-2.0 | — | https://github.com/axelf4/unicode-linebreak |
-| unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 | — | https://github.com/unicode-rs/unicode-normalization |
-| unicode-properties | 0.1.3 | MIT/Apache-2.0 | — | https://github.com/unicode-rs/unicode-properties |
-| unicode-script | 0.5.9 | MIT OR Apache-2.0 | — | https://github.com/unicode-rs/unicode-script |
-| unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 | — | https://github.com/unicode-rs/unicode-segmentation |
-| unicode-vo | 0.1.0 | MIT/Apache-2.0 | — | https://github.com/RazrFalcon/unicode-vo |
-| unicode-width | 0.2.3 | MIT OR Apache-2.0 | — | https://github.com/unicode-rs/unicode-width |
-| untrusted | 0.9.0 | ISC | — | https://github.com/briansmith/untrusted |
-| ureq | 2.12.1 | MIT OR Apache-2.0 | — | https://github.com/algesten/ureq |
-| url | 2.5.9 | MIT OR Apache-2.0 | — | https://github.com/servo/rust-url |
-| usvg | 0.49.0 | Apache-2.0 OR MIT | — | https://github.com/linebender/resvg |
-| utf8_iter | 1.1.0 | Apache-2.0 OR MIT | — | https://github.com/hsivonen/utf8_iter |
-| utf_types | 1.0.0 | Apache-2.0 OR MIT | — | https://github.com/hsivonen/utf_types |
-| uuid | 1.29.3 | Apache-2.0 OR MIT | — | https://github.com/uuid-rs/uuid |
-| v_frame | 0.3.9 | BSD-2-Clause | — | https://github.com/rust-av/v_frame |
-| vcpkg | 0.2.15 | MIT/Apache-2.0 | — | https://github.com/mcgoo/vcpkg-rs |
-| version_check | 0.9.5 | MIT/Apache-2.0 | — | https://github.com/SergioBenitez/version_check |
-| vswhom | 0.1.0 | MIT | — | https://github.com/nabijaczleweli/vswhom.rs |
-| vswhom-sys | 0.1.3 | MIT | — | https://github.com/nabijaczleweli/vswhom-sys.rs |
-| wait-timeout | 0.2.1 | MIT/Apache-2.0 | — | https://github.com/alexcrichton/wait-timeout |
-| waker-fn | 1.2.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/waker-fn |
-| walkdir | 2.5.1 | Unlicense/MIT | — | https://github.com/BurntSushi/walkdir |
-| wasi | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | — | https://github.com/bytecodealliance/wasi |
-| wasip2 | 1.0.4+wasi-0.2.12 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | — | https://github.com/bytecodealliance/wasi-rs |
-| wasm-bindgen | 0.2.130 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen |
-| wasm-bindgen-futures | 0.4.80 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures |
-| wasm-bindgen-macro | 0.2.130 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro |
-| wasm-bindgen-macro-support | 0.2.130 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support |
-| wasm-bindgen-shared | 0.2.130 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared |
-| wasm_thread | 0.3.3 | Apache-2.0 OR MIT | — | https://github.com/chemicstry/wasm_thread |
-| wayland-backend | 0.3.17 | MIT | — | https://github.com/smithay/wayland-rs |
-| wayland-client | 0.31.15 | MIT | — | https://github.com/smithay/wayland-rs |
-| wayland-cursor | 0.31.14 | MIT | — | https://github.com/smithay/wayland-rs |
-| wayland-protocols | 0.32.13 | MIT | — | https://github.com/smithay/wayland-rs |
-| wayland-protocols-plasma | 0.3.12 | MIT | — | https://github.com/smithay/wayland-rs |
-| wayland-protocols-wlr | 0.3.12 | MIT | — | https://github.com/smithay/wayland-rs |
-| wayland-scanner | 0.31.11 | MIT | — | https://github.com/smithay/wayland-rs |
-| wayland-sys | 0.31.11 | MIT | — | https://github.com/smithay/wayland-rs |
-| web-sys | 0.3.107 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys |
-| web-time | 1.1.0 | MIT OR Apache-2.0 | — | https://github.com/daxpedda/web-time |
-| webpki-roots | 0.26.11 | CDLA-Permissive-2.0 | — | https://github.com/rustls/webpki-roots |
-| webpki-roots | 1.0.12 | CDLA-Permissive-2.0 | — | https://github.com/rustls/webpki-roots |
-| weezl | 0.1.12 | MIT OR Apache-2.0 | — | https://github.com/image-rs/weezl |
-| wgpu | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu |
-| wgpu-core | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu |
-| wgpu-core-deps-apple | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu |
-| wgpu-core-deps-emscripten | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu |
-| wgpu-core-deps-linux-android-bsd | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu |
-| wgpu-core-deps-wasm | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu |
-| wgpu-core-deps-windows | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu |
-| wgpu-hal | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu |
-| wgpu-naga-bridge | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu |
-| wgpu-sync | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu |
-| wgpu-types | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu |
-| which | 8.0.7 | MIT | — | https://github.com/harryfei/which-rs.git |
-| winapi | 0.3.9 | MIT/Apache-2.0 | — | https://github.com/retep998/winapi-rs |
-| winapi-i686-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 | — | https://github.com/retep998/winapi-rs |
-| winapi-util | 0.1.11 | Unlicense OR MIT | — | https://github.com/BurntSushi/winapi-util |
-| winapi-x86_64-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 | — | https://github.com/retep998/winapi-rs |
-| windows | 0.57.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows | 0.61.3 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows | 0.62.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-capture | 1.5.0 | MIT | — | https://github.com/NiiightmareXD/windows-capture |
-| windows-collections | 0.2.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-collections | 0.3.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-core | 0.57.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-core | 0.61.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-core | 0.62.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-future | 0.2.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-future | 0.3.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-implement | 0.57.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-implement | 0.60.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-interface | 0.57.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-interface | 0.59.3 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-link | 0.1.3 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-link | 0.2.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-link | 0.100.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-link | 0.101.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-numerics | 0.2.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-numerics | 0.3.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-registry | 0.6.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-result | 0.1.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-result | 0.3.4 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-result | 0.4.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-strings | 0.4.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-strings | 0.5.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-sys | 0.52.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-sys | 0.61.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-sys | 0.101.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-targets | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-threading | 0.1.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-threading | 0.2.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows-version | 0.1.7 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows_aarch64_gnullvm | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows_aarch64_msvc | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows_i686_gnu | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows_i686_gnullvm | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows_i686_msvc | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows_x86_64_gnu | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows_x86_64_gnullvm | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs |
-| winnow | 0.7.15 | MIT | — | https://github.com/winnow-rs/winnow |
-| winnow | 1.0.5 | MIT | — | https://github.com/winnow-rs/winnow |
-| winreg | 0.56.0 | MIT | — | https://github.com/gentoo90/winreg-rs |
-| wio | 0.2.2 | MIT/Apache-2.0 | — | https://github.com/retep998/wio-rs |
-| wit-bindgen | 0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | — | https://github.com/bytecodealliance/wit-bindgen |
-| writeable | 0.6.4 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| x11 | 2.21.0 | MIT | — | https://github.com/AltF02/x11-rs.git |
-| x11rb | 0.13.2 | MIT OR Apache-2.0 | — | https://github.com/psychon/x11rb |
-| x11rb-protocol | 0.13.2 | MIT OR Apache-2.0 | — | https://github.com/psychon/x11rb |
-| xcb | 1.7.1 | MIT | — | https://github.com/rust-x-bindings/rust-xcb |
-| xcursor | 0.3.12 | MIT | — | https://github.com/esposm03/xcursor-rs |
-| xkbcommon | 0.8.0 | MIT | — | https://github.com/rust-x-bindings/xkbcommon-rs |
-| xkeysym | 0.2.1 | MIT OR Apache-2.0 OR Zlib | — | https://github.com/notgull/xkeysym |
-| xml-rs | 0.8.29 | MIT | — | https://github.com/kornelski/xml-rs |
-| xmlwriter | 0.1.0 | MIT | — | https://github.com/RazrFalcon/xmlwriter |
-| y4m | 0.8.0 | MIT | — | https://github.com/image-rs/y4m.git |
-| yazi | 0.2.2 | Apache-2.0 OR MIT | — | https://github.com/dfrg/yazi |
-| yeslogic-fontconfig-sys | 6.0.2 | MIT | — | https://github.com/yeslogic/fontconfig-rs |
-| yoke | 0.8.4 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| yoke-derive | 0.8.4 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| zbus | 5.19.0 | MIT | — | https://github.com/z-galaxy/zbus/ |
-| zbus | 6.6.0 | MIT | — | https://github.com/z-galaxy/zbus/ |
-| zbus-lockstep | 0.5.2 | MIT | — | https://github.com/luukvanderduim/zbus-lockstep |
-| zbus-lockstep-macros | 0.5.2 | MIT | — | https://github.com/luukvanderduim/zbus-lockstep |
-| zbus_macros | 5.19.0 | MIT | — | https://github.com/z-galaxy/zbus/ |
-| zbus_macros | 6.6.0 | MIT | — | https://github.com/z-galaxy/zbus/ |
-| zbus_names | 4.3.5 | MIT | — | https://github.com/z-galaxy/zbus/ |
-| zbus_utils | 6.2.0 | MIT | — | https://github.com/z-galaxy/zbus/ |
-| zbus_xml | 5.2.1 | MIT | — | https://github.com/z-galaxy/zbus/ |
-| zcheapstr | 1.4.0 | MIT | — | https://github.com/z-galaxy/zcheapstr/ |
-| zed-font-kit | 0.3.0 | MIT OR Apache-2.0 | — | https://github.com/servo/font-kit |
-| zed-scap | 0.3.0 | MIT | — | https://github.com/helmerapp/scap |
-| zed-xim | 0.3.0 | MIT | — | https://github.com/Riey/xim-rs |
-| zed-xim-ctext | 0.3.0 | MIT | — | https://github.com/Riey/xim-rs |
-| zed-xim-parser | 0.3.0 | MIT | — | https://github.com/Riey/xim-rs |
-| zeno | 0.3.3 | Apache-2.0 OR MIT | — | https://github.com/dfrg/zeno |
-| zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | — | https://github.com/google/zerocopy |
-| zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | — | https://github.com/google/zerocopy |
-| zerofrom | 0.1.8 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| zerofrom-derive | 0.1.8 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| zeroize | 1.9.2 | Apache-2.0 OR MIT | — | https://github.com/RustCrypto/utils |
-| zeroize_derive | 1.5.0 | Apache-2.0 OR MIT | — | https://github.com/RustCrypto/utils |
-| zerotrie | 0.2.5 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| zerovec | 0.11.9 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| zerovec-derive | 0.11.7 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x |
-| zgvariant | 2.0.0 | MIT | — | https://github.com/z-galaxy/zgvariant/ |
-| zgvariant_derive | 2.0.0 | MIT | — | https://github.com/z-galaxy/zgvariant/ |
-| zlib-rs | 0.6.10 | Zlib | — | https://github.com/trifectatechfoundation/zlib-rs |
-| zmij | 1.0.23 | MIT | — | https://github.com/dtolnay/zmij |
-| zocket | 0.2.1 | MIT | — | https://github.com/z-galaxy/zocket |
-| zruntime | 0.2.5 | MIT | — | https://github.com/z-galaxy/zruntime |
-| zune-core | 0.5.5 | MIT OR Apache-2.0 OR Zlib | — | https://github.com/etemesi254/zune-image |
-| zune-inflate | 0.2.55 | MIT OR Apache-2.0 OR Zlib | — | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-inflate |
-| zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib | — | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
-| zvariant | 5.15.1 | MIT | — | https://github.com/z-galaxy/zbus/ |
-| zvariant_derive | 5.15.1 | MIT | — | https://github.com/z-galaxy/zbus/ |
-| zvariant_utils | 4.2.0 | MIT | — | https://github.com/z-galaxy/zbus/ |
+| Crate | Version | License | License file | Repository | Source |
+| --- | --- | --- | --- | --- | --- |
+| ab_glyph | 0.2.32 | Apache-2.0 | — | https://github.com/alexheretic/ab-glyph | crates.io |
+| ab_glyph_rasterizer | 0.1.10 | Apache-2.0 | — | https://github.com/alexheretic/ab-glyph | crates.io |
+| accesskit | 0.24.1 | MIT OR Apache-2.0 | — | https://github.com/AccessKit/accesskit | crates.io |
+| accesskit_atspi_common | 0.19.1 | MIT OR Apache-2.0 | — | https://github.com/AccessKit/accesskit | crates.io |
+| accesskit_consumer | 0.38.0 | MIT OR Apache-2.0 | — | https://github.com/AccessKit/accesskit | crates.io |
+| accesskit_macos | 0.26.3 | MIT OR Apache-2.0 | — | https://github.com/AccessKit/accesskit | crates.io |
+| accesskit_unix | 0.22.1 | MIT OR Apache-2.0 | — | https://github.com/AccessKit/accesskit | crates.io |
+| accesskit_windows | 0.34.0 | MIT OR Apache-2.0 | — | https://github.com/AccessKit/accesskit | crates.io |
+| addr2line | 0.27.1 | Apache-2.0 OR MIT | — | https://github.com/gimli-rs/addr2line | crates.io |
+| adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | — | https://github.com/oyvindln/adler2 | crates.io |
+| aes | 0.9.4 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/block-ciphers | crates.io |
+| ahash | 0.8.17 | MIT OR Apache-2.0 | — | https://github.com/tkaitchuck/ahash | crates.io |
+| aho-corasick | 1.1.5 | Unlicense OR MIT | — | https://github.com/BurntSushi/aho-corasick | crates.io |
+| aligned | 0.4.3 | MIT OR Apache-2.0 | — | https://github.com/rust-embedded-community/aligned | crates.io |
+| aligned-vec | 0.6.4 | MIT | — | https://github.com/sarah-ek/aligned-vec/ | crates.io |
+| alloca | 0.4.0 | MIT | — | https://github.com/playXE/alloca-rs | crates.io |
+| allocator-api2 | 0.2.22 | MIT OR Apache-2.0 | — | https://github.com/zakarumych/allocator-api2 | crates.io |
+| alsa | 0.11.0 | Apache-2.0/MIT | — | https://github.com/diwic/alsa-rs | crates.io |
+| alsa-sys | 0.4.0 | MIT | — | https://github.com/diwic/alsa-sys | crates.io |
+| android_system_properties | 0.1.7 | MIT OR Apache-2.0 | — | https://github.com/nical/android_system_properties | crates.io |
+| anes | 0.1.6 | MIT OR Apache-2.0 | — | https://github.com/zrzka/anes-rs | crates.io |
+| anstyle | 1.0.15 | MIT OR Apache-2.0 | — | https://github.com/rust-cli/anstyle.git | crates.io |
+| anyhow | 1.0.105 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/anyhow | crates.io |
+| arbitrary | 1.5.0 | MIT OR Apache-2.0 | — | https://github.com/rust-fuzz/arbitrary/ | crates.io |
+| arg_enum_proc_macro | 0.3.4 | MIT | — | https://github.com/lu-zero/arg_enum_proc_macro | crates.io |
+| arrayref | 0.3.9 | BSD-2-Clause | — | https://github.com/droundy/arrayref | crates.io |
+| arrayvec | 0.7.9 | MIT OR Apache-2.0 | — | https://github.com/bluss/arrayvec | crates.io |
+| as-raw-xcb-connection | 1.0.1 | MIT OR Apache-2.0 | — | https://github.com/psychon/as-raw-xcb-connection | crates.io |
+| as-slice | 0.2.1 | MIT OR Apache-2.0 | — | https://github.com/japaric/as-slice | crates.io |
+| ash | 0.38.0+1.3.281 | MIT OR Apache-2.0 | — | https://github.com/ash-rs/ash | crates.io |
+| ashpd | 0.13.13 | MIT | — | https://github.com/bilelmoussaoui/ashpd | crates.io |
+| ashpd | 0.14.3 | MIT | — | https://github.com/bilelmoussaoui/ashpd | crates.io |
+| async-broadcast | 0.7.2 | MIT OR Apache-2.0 | — | https://github.com/smol-rs/async-broadcast | crates.io |
+| async-channel | 2.5.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-channel | crates.io |
+| async-executor | 1.14.1 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-executor | crates.io |
+| async-fs | 2.3.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-fs | crates.io |
+| async-io | 2.6.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-io | crates.io |
+| async-lock | 3.5.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-lock | crates.io |
+| async-net | 2.0.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-net | crates.io |
+| async-process | 2.6.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-process | crates.io |
+| async-recursion | 1.2.0 | MIT OR Apache-2.0 | — | https://github.com/dcchut/async-recursion | crates.io |
+| async-signal | 0.2.15 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-signal | crates.io |
+| async-task | 4.8.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/async-task | crates.io |
+| async-trait | 0.1.92 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/async-trait | crates.io |
+| atomic | 0.5.3 | Apache-2.0/MIT | — | https://github.com/Amanieu/atomic-rs | crates.io |
+| atomic-waker | 1.1.2 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/atomic-waker | crates.io |
+| atspi | 0.29.0 | Apache-2.0 OR MIT | — | https://github.com/odilia-app/atspi | crates.io |
+| atspi-common | 0.13.0 | Apache-2.0 OR MIT | — | https://github.com/odilia-app/atspi | crates.io |
+| atspi-proxies | 0.13.0 | Apache-2.0 OR MIT | — | https://github.com/odilia-app/atspi | crates.io |
+| autocfg | 1.5.2 | Apache-2.0 OR MIT | — | https://github.com/cuviper/autocfg | crates.io |
+| av-scenechange | 0.14.1 | MIT | — | https://github.com/rust-av/av-scenechange | crates.io |
+| av1-grain | 0.2.5 | BSD-2-Clause | — | https://github.com/rust-av/av1-grain | crates.io |
+| avif-serialize | 0.8.9 | BSD-3-Clause | — | https://github.com/kornelski/avif-serialize | crates.io |
+| backtrace | 0.3.77 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/backtrace-rs | crates.io |
+| base64 | 0.22.1 | MIT OR Apache-2.0 | — | https://github.com/marshallpierce/rust-base64 | crates.io |
+| base64 | 0.23.1 | MIT OR Apache-2.0 | — | https://github.com/marshallpierce/rust-base64 | crates.io |
+| bindgen | 0.73.2 | BSD-3-Clause | — | https://github.com/rust-lang/rust-bindgen | crates.io |
+| bit-set | 0.11.1 | Apache-2.0 OR MIT | — | https://github.com/contain-rs/bit-vec | crates.io |
+| bit-vec | 0.10.2 | Apache-2.0 OR MIT | — | https://github.com/contain-rs/bit-vec | crates.io |
+| bit_field | 0.10.4 | MIT OR Apache-2.0 | — | https://github.com/phil-opp/rust-bit-field | crates.io |
+| bitflags | 2.13.2 | MIT OR Apache-2.0 | — | https://github.com/bitflags/bitflags | crates.io |
+| bitstream-io | 4.10.0 | MIT/Apache-2.0 | — | https://github.com/tuffy/bitstream-io | crates.io |
+| block-buffer | 0.12.2 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/utils | crates.io |
+| block-padding | 0.4.2 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/utils | crates.io |
+| block2 | 0.5.1 | MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| block2 | 0.6.2 | MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| blocking | 1.7.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/blocking | crates.io |
+| borsh | 1.9.0 | MIT OR Apache-2.0 | — | https://github.com/near/borsh-rs | crates.io |
+| borsh-derive | 1.9.0 | Apache-2.0 | — | https://github.com/near/borsh-rs | crates.io |
+| built | 0.8.1 | MIT | — | https://github.com/lukaslueg/built | crates.io |
+| bumpalo | 3.20.4 | MIT OR Apache-2.0 | — | https://github.com/fitzgen/bumpalo | crates.io |
+| bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/Lokathor/bytemuck | crates.io |
+| bytemuck_derive | 1.12.1 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/Lokathor/bytemuck | crates.io |
+| byteorder | 1.5.1 | Unlicense OR MIT | — | https://github.com/BurntSushi/byteorder | crates.io |
+| byteorder-lite | 0.1.0 | Unlicense OR MIT | — | https://github.com/image-rs/byteorder-lite | crates.io |
+| bytes | 1.12.2 | MIT | — | https://github.com/tokio-rs/bytes | crates.io |
+| c-enum | 0.2.3 | MIT OR Apache-2.0 | — | https://github.com/Phantomical/c-enum.git | crates.io |
+| calloop | 0.14.5 | MIT | — | https://github.com/Smithay/calloop | crates.io |
+| calloop-wayland-source | 0.4.2 | MIT | — | https://github.com/smithay/calloop-wayland-source | crates.io |
+| cast | 0.3.0 | MIT OR Apache-2.0 | — | https://github.com/japaric/cast.rs | crates.io |
+| cbc | 0.2.1 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/block-modes | crates.io |
+| cbindgen | 0.28.0 | MPL-2.0 | — | https://github.com/mozilla/cbindgen | crates.io |
+| cc | 1.14.0 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/cc-rs | crates.io |
+| cexpr | 0.6.0 | Apache-2.0/MIT | — | https://github.com/jethrogb/rust-cexpr | crates.io |
+| cfg-if | 1.0.5 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/cfg-if | crates.io |
+| cfg_aliases | 0.2.2 | MIT | — | https://github.com/katharostech/cfg_aliases | crates.io |
+| chacha20 | 0.10.2 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/stream-ciphers | crates.io |
+| ciborium | 0.2.2 | Apache-2.0 | — | https://github.com/enarx/ciborium | crates.io |
+| ciborium-io | 0.2.2 | Apache-2.0 | — | https://github.com/enarx/ciborium | crates.io |
+| ciborium-ll | 0.2.2 | Apache-2.0 | — | https://github.com/enarx/ciborium | crates.io |
+| cipher | 0.5.2 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/traits | crates.io |
+| clang-sys | 1.9.1 | Apache-2.0 | — | https://github.com/KyleMayes/clang-sys | crates.io |
+| clap | 4.6.10 | MIT OR Apache-2.0 | — | https://github.com/clap-rs/clap | crates.io |
+| clap_builder | 4.6.10 | MIT OR Apache-2.0 | — | https://github.com/clap-rs/clap | crates.io |
+| clap_lex | 1.1.2 | MIT OR Apache-2.0 | — | https://github.com/clap-rs/clap | crates.io |
+| cmov | 0.5.4 | Apache-2.0 OR MIT | — | https://github.com/RustCrypto/utils | crates.io |
+| codespan-reporting | 0.13.1 | Apache-2.0 | — | https://github.com/brendanzab/codespan | crates.io |
+| color_quant | 1.1.0 | MIT | — | https://github.com/image-rs/color_quant.git | crates.io |
+| concurrent-queue | 2.5.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/concurrent-queue | crates.io |
+| console_error_panic_hook | 0.1.7 | Apache-2.0/MIT | — | https://github.com/rustwasm/console_error_panic_hook | crates.io |
+| const-oid | 0.10.3 | Apache-2.0 OR MIT | — | https://github.com/RustCrypto/formats | crates.io |
+| const-random | 0.1.20 | MIT OR Apache-2.0 | — | https://github.com/tkaitchuck/constrandom | crates.io |
+| const-random-macro | 0.1.18 | MIT OR Apache-2.0 | — | https://github.com/tkaitchuck/constrandom | crates.io |
+| convert_case | 0.10.0 | MIT | — | https://github.com/rutrum/convert-case | crates.io |
+| convert_case | 0.11.0 | MIT | — | https://github.com/rutrum/convert-case | crates.io |
+| core-foundation | 0.10.1 | MIT OR Apache-2.0 | — | https://github.com/servo/core-foundation-rs | crates.io |
+| core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 | — | https://github.com/servo/core-foundation-rs | crates.io |
+| core-graphics | 0.24.0 | MIT OR Apache-2.0 | — | https://github.com/servo/core-foundation-rs | crates.io |
+| core-graphics-types | 0.2.0 | MIT OR Apache-2.0 | — | https://github.com/servo/core-foundation-rs | crates.io |
+| core-text | 21.0.0 | MIT OR Apache-2.0 | — | https://github.com/servo/core-foundation-rs | crates.io |
+| core_detect | 1.0.0 | MIT/Apache-2.0 | — | https://github.com/thomcc/core_detect | crates.io |
+| core_maths | 0.1.1 | MIT | — | https://github.com/robertbastian/core_maths | crates.io |
+| coreaudio-rs | 0.14.2 | MIT/Apache-2.0 | — | https://github.com/RustAudio/coreaudio-rs.git | crates.io |
+| cosmic-text | 0.19.0 | MIT OR Apache-2.0 | — | https://github.com/pop-os/cosmic-text | crates.io |
+| cpal | 0.18.2 | Apache-2.0 | — | https://github.com/RustAudio/cpal | crates.io |
+| cpubits | 0.1.1 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/utils | crates.io |
+| cpufeatures | 0.3.2 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/utils | crates.io |
+| crc32fast | 1.5.6 | MIT OR Apache-2.0 | — | https://github.com/srijs/rust-crc32fast | crates.io |
+| criterion | 0.8.2 | Apache-2.0 OR MIT | — | https://github.com/criterion-rs/criterion.rs | crates.io |
+| criterion-plot | 0.8.2 | Apache-2.0 OR MIT | — | https://github.com/criterion-rs/criterion.rs | crates.io |
+| crossbeam-deque | 0.8.8 | MIT OR Apache-2.0 | — | https://github.com/crossbeam-rs/crossbeam | crates.io |
+| crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 | — | https://github.com/crossbeam-rs/crossbeam | crates.io |
+| crossbeam-queue | 0.3.14 | MIT OR Apache-2.0 | — | https://github.com/crossbeam-rs/crossbeam | crates.io |
+| crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | — | https://github.com/crossbeam-rs/crossbeam | crates.io |
+| crunchy | 0.2.4 | MIT | — | https://github.com/eira-fransham/crunchy | crates.io |
+| crypto-common | 0.2.2 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/traits | crates.io |
+| ctor | 1.0.15 | Apache-2.0 OR MIT | — | https://github.com/mmastrac/linktime | crates.io |
+| ctutils | 0.4.9 | Apache-2.0 OR MIT | — | https://github.com/RustCrypto/utils | crates.io |
+| dasp_sample | 0.11.0 | MIT OR Apache-2.0 | — | https://github.com/rustaudio/sample.git | crates.io |
+| data-url | 0.3.2 | MIT OR Apache-2.0 | — | https://github.com/servo/rust-url | crates.io |
+| deranged | 0.5.9 | MIT OR Apache-2.0 | — | https://github.com/jhpratt/deranged | crates.io |
+| derive_more | 2.1.1 | MIT | — | https://github.com/JelteF/derive_more | crates.io |
+| derive_more-impl | 2.1.1 | MIT | — | https://github.com/JelteF/derive_more | crates.io |
+| digest | 0.11.3 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/traits | crates.io |
+| dirs | 6.0.0 | MIT OR Apache-2.0 | — | https://github.com/soc/dirs-rs | crates.io |
+| dirs-sys | 0.5.0 | MIT OR Apache-2.0 | — | https://github.com/dirs-dev/dirs-sys-rs | crates.io |
+| dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| displaydoc | 0.2.7 | MIT OR Apache-2.0 | — | https://github.com/yaahc/displaydoc | crates.io |
+| dlib | 0.5.3 | MIT | — | https://github.com/elinorbgr/dlib | crates.io |
+| document-features | 0.2.12 | MIT OR Apache-2.0 | — | https://github.com/slint-ui/document-features | crates.io |
+| downcast-rs | 1.2.1 | MIT/Apache-2.0 | — | https://github.com/marcianx/downcast-rs | crates.io |
+| dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 | — | https://gitlab.com/kornelski/dunce | crates.io |
+| dwrote | 0.11.5 | MPL-2.0 | — | https://github.com/servo/dwrote-rs | crates.io |
+| dyn-clone | 1.0.20 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/dyn-clone | crates.io |
+| either | 1.19.0 | MIT OR Apache-2.0 | — | https://github.com/rayon-rs/either | crates.io |
+| embed-resource | 3.0.12 | MIT | — | https://github.com/nabijaczleweli/rust-embed-resource | crates.io |
+| encoding_rs | 0.8.44 | (Apache-2.0 OR MIT) AND BSD-3-Clause | — | https://github.com/hsivonen/encoding_rs | crates.io |
+| endi | 1.1.1 | MIT | — | https://github.com/zeenix/endi | crates.io |
+| enumflags2 | 0.7.12 | MIT OR Apache-2.0 | — | https://github.com/meithecatte/enumflags2 | crates.io |
+| enumflags2_derive | 0.7.12 | MIT OR Apache-2.0 | — | https://github.com/meithecatte/enumflags2 | crates.io |
+| enumn | 0.1.14 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/enumn | crates.io |
+| equator | 0.4.2 | MIT | — | https://github.com/sarah-ek/equator/ | crates.io |
+| equator-macro | 0.4.2 | MIT | — | https://github.com/sarah-ek/equator/ | crates.io |
+| equivalent | 1.0.3 | Apache-2.0 OR MIT | — | https://github.com/indexmap-rs/equivalent | crates.io |
+| errno | 0.3.15 | MIT OR Apache-2.0 | — | https://github.com/lambda-fairy/rust-errno | crates.io |
+| etagere | 0.2.15 | MIT/Apache-2.0 | — | https://github.com/nical/etagere | crates.io |
+| euclid | 0.22.14 | MIT OR Apache-2.0 | — | https://github.com/servo/euclid | crates.io |
+| event-listener | 5.4.2 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/event-listener | crates.io |
+| event-listener-strategy | 0.5.4 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/event-listener-strategy | crates.io |
+| exr | 1.74.3 | BSD-3-Clause | — | https://github.com/johannesvollmer/exrs | crates.io |
+| fastrand | 2.5.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/fastrand | crates.io |
+| fax | 0.2.7 | MIT | — | https://github.com/pdf-rs/fax | crates.io |
+| fdeflate | 0.3.7 | MIT OR Apache-2.0 | — | https://github.com/image-rs/fdeflate | crates.io |
+| ffmpeg-next | 9.1.0 | WTFPL | — | https://github.com/zmwangx/rust-ffmpeg | crates.io |
+| ffmpeg-sys-next | 9.1.1 | WTFPL | — | https://github.com/zmwangx/rust-ffmpeg-sys | crates.io |
+| filedescriptor | 0.8.3 | MIT | — | https://github.com/wezterm/wezterm | crates.io |
+| find-msvc-tools | 0.1.18 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/cc-rs | crates.io |
+| fixedbitset | 0.5.9 | MIT OR Apache-2.0 | — | https://github.com/petgraph/fixedbitset | crates.io |
+| flate2 | 1.1.11 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/flate2-rs | crates.io |
+| float-cmp | 0.9.0 | MIT | — | https://github.com/mikedilger/float-cmp | crates.io |
+| float-ord | 0.3.2 | MIT / Apache-2.0 | — | https://github.com/notriddle/rust-float-ord | crates.io |
+| flume | 0.12.0 | Apache-2.0/MIT | — | https://github.com/zesterer/flume | crates.io |
+| fnv | 1.0.7 | Apache-2.0 / MIT | — | https://github.com/servo/rust-fnv | crates.io |
+| foldhash | 0.2.0 | Zlib | — | https://github.com/orlp/foldhash | crates.io |
+| font-types | 0.11.3 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations | crates.io |
+| font-types | 0.12.7 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations | crates.io |
+| fontconfig-parser | 0.5.9 | MIT | — | https://github.com/Riey/fontconfig-parser | crates.io |
+| fontdb | 0.23.0 | MIT | — | https://github.com/RazrFalcon/fontdb | crates.io |
+| fontdb | 0.24.0 | MIT | — | https://github.com/RazrFalcon/fontdb | crates.io |
+| foreign-types | 0.5.0 | MIT/Apache-2.0 | — | https://github.com/sfackler/foreign-types | crates.io |
+| foreign-types-macros | 0.2.4 | MIT/Apache-2.0 | — | https://github.com/sfackler/foreign-types | crates.io |
+| foreign-types-shared | 0.3.1 | MIT/Apache-2.0 | — | https://github.com/sfackler/foreign-types | crates.io |
+| form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | — | https://github.com/servo/rust-url | crates.io |
+| freetype-sys | 0.20.1 | MIT | — | https://github.com/PistonDevelopers/freetype-sys.git | crates.io |
+| futures | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs | crates.io |
+| futures-channel | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs | crates.io |
+| futures-concurrency | 7.7.1 | MIT OR Apache-2.0 | — | https://github.com/yoshuawuyts/futures-concurrency | crates.io |
+| futures-core | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs | crates.io |
+| futures-executor | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs | crates.io |
+| futures-io | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs | crates.io |
+| futures-lite | 2.7.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/futures-lite | crates.io |
+| futures-macro | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs | crates.io |
+| futures-sink | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs | crates.io |
+| futures-task | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs | crates.io |
+| futures-util | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/futures-rs | crates.io |
+| gethostname | 1.1.0 | Apache-2.0 | — | https://codeberg.org/swsnr/gethostname.rs.git | crates.io |
+| getrandom | 0.2.17 | MIT OR Apache-2.0 | — | https://github.com/rust-random/getrandom | crates.io |
+| getrandom | 0.3.4 | MIT OR Apache-2.0 | — | https://github.com/rust-random/getrandom | crates.io |
+| getrandom | 0.4.4 | MIT OR Apache-2.0 | — | https://github.com/rust-random/getrandom | crates.io |
+| gif | 0.14.2 | MIT OR Apache-2.0 | — | https://github.com/image-rs/image-gif | crates.io |
+| gimli | 0.34.1 | MIT OR Apache-2.0 | — | https://github.com/gimli-rs/gimli | crates.io |
+| gl_generator | 0.14.0 | Apache-2.0 | — | https://github.com/brendanzab/gl-rs/ | crates.io |
+| glob | 0.3.4 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/glob | crates.io |
+| glow | 0.18.0 | MIT OR Apache-2.0 OR Zlib | — | https://github.com/grovesNL/glow | crates.io |
+| glutin_wgl_sys | 0.6.1 | Apache-2.0 | — | https://github.com/rust-windowing/glutin | crates.io |
+| gpu-allocator | 0.28.0 | MIT OR Apache-2.0 | — | https://github.com/Traverse-Research/gpu-allocator | crates.io |
+| gpui | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui-macros | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_bench_metrics | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_derive_refineable | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_http_client | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_platform | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_platform_apple | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_platform_ios | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_platform_linux | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_platform_macos | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_platform_web | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_platform_windows | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_refineable | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_renderer_d3d11 | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_renderer_wgpu | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_scheduler | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_shared_string | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_sum_tree | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| gpui_util | 0.3.0 | Apache-2.0 | — | https://github.com/zed-industries/gpui | crates.io |
+| half | 2.7.1 | MIT OR Apache-2.0 | — | https://github.com/VoidStarKat/half-rs | crates.io |
+| harfrust | 0.5.2 | MIT | — | https://github.com/harfbuzz/harfrust | crates.io |
+| harfrust | 0.12.0 | MIT | — | https://github.com/harfbuzz/harfrust | crates.io |
+| hash32 | 0.3.1 | MIT OR Apache-2.0 | — | https://github.com/japaric/hash32 | crates.io |
+| hashbrown | 0.14.5 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/hashbrown | crates.io |
+| hashbrown | 0.16.1 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/hashbrown | crates.io |
+| hashbrown | 0.17.2 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/hashbrown | crates.io |
+| heapless | 0.9.4 | MIT OR Apache-2.0 | — | https://github.com/rust-embedded/heapless | crates.io |
+| heck | 0.4.1 | MIT OR Apache-2.0 | — | https://github.com/withoutboats/heck | crates.io |
+| heck | 0.5.0 | MIT OR Apache-2.0 | — | https://github.com/withoutboats/heck | crates.io |
+| hermit-abi | 0.5.3 | MIT OR Apache-2.0 | — | https://github.com/hermit-os/hermit-rs | crates.io |
+| hex | 0.4.3 | MIT OR Apache-2.0 | — | https://github.com/KokaKiwi/rust-hex | crates.io |
+| hkdf | 0.13.0 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/KDFs/ | crates.io |
+| hmac | 0.13.0 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/MACs | crates.io |
+| http | 1.6.0 | MIT OR Apache-2.0 | — | https://github.com/hyperium/http | crates.io |
+| http-body | 1.1.0 | MIT | — | https://github.com/hyperium/http-body | crates.io |
+| hybrid-array | 0.4.16 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/hybrid-array | crates.io |
+| icu_collections | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| icu_locale_core | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| icu_locale_fallback | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| icu_locale_fallback_data | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| icu_normalizer | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| icu_normalizer_data | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| icu_properties | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| icu_properties_data | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| icu_provider | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| icu_segmenter | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| icu_segmenter_data | 2.4.0 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| idna | 1.1.0 | MIT OR Apache-2.0 | — | https://github.com/servo/rust-url/ | crates.io |
+| idna_adapter | 1.2.2 | Apache-2.0 OR MIT | — | https://github.com/hsivonen/idna_adapter | crates.io |
+| image | 0.25.10 | MIT OR Apache-2.0 | — | https://github.com/image-rs/image | crates.io |
+| image-webp | 0.2.5 | MIT OR Apache-2.0 | — | https://github.com/image-rs/image-webp | crates.io |
+| imagesize | 0.15.0 | MIT | — | https://github.com/Roughsketch/imagesize | crates.io |
+| imgref | 1.12.3 | CC0-1.0 OR Apache-2.0 | — | https://github.com/kornelski/imgref | crates.io |
+| indexmap | 2.15.0 | Apache-2.0 OR MIT | — | https://github.com/indexmap-rs/indexmap | crates.io |
+| inout | 0.2.6 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/utils | crates.io |
+| interpolate_name | 0.2.4 | MIT | — | https://github.com/lu-zero/interpolate_name | crates.io |
+| inventory | 0.3.27 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/inventory | crates.io |
+| is-docker | 0.2.0 | MIT | — | https://github.com/TheLarkInn/is-docker | crates.io |
+| is-wsl | 0.4.0 | MIT | — | https://github.com/TheLarkInn/is-wsl | crates.io |
+| itertools | 0.13.0 | MIT OR Apache-2.0 | — | https://github.com/rust-itertools/itertools | crates.io |
+| itertools | 0.14.0 | MIT OR Apache-2.0 | — | https://github.com/rust-itertools/itertools | crates.io |
+| itoa | 1.0.19 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/itoa | crates.io |
+| jiff | 0.2.46 | Unlicense OR MIT | — | https://github.com/BurntSushi/jiff | crates.io |
+| jiff-core | 0.1.8 | Unlicense OR MIT | — | https://github.com/BurntSushi/jiff | crates.io |
+| jiff-static | 0.2.46 | Unlicense OR MIT | — | https://github.com/BurntSushi/jiff | crates.io |
+| jiff-tzdb | 0.1.10 | Unlicense OR MIT | — | https://github.com/BurntSushi/jiff | crates.io |
+| jiff-tzdb-platform | 0.1.3 | Unlicense OR MIT | — | https://github.com/BurntSushi/jiff | crates.io |
+| jni | 0.22.5 | MIT OR Apache-2.0 | — | https://github.com/jni-rs/jni-rs | crates.io |
+| jni-macros | 0.22.5 | MIT OR Apache-2.0 | — | https://github.com/jni-rs/jni-rs | crates.io |
+| jni-sys | 0.3.1 | MIT OR Apache-2.0 | — | https://github.com/jni-rs/jni-sys | crates.io |
+| jni-sys | 0.4.1 | MIT OR Apache-2.0 | — | https://github.com/jni-rs/jni-sys | crates.io |
+| jni-sys-macros | 0.4.1 | MIT OR Apache-2.0 | — | https://github.com/jni-rs/jni-sys | crates.io |
+| jobserver | 0.1.36 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/jobserver-rs | crates.io |
+| js-sys | 0.3.107 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys | crates.io |
+| khronos-egl | 6.0.0 | MIT/Apache-2.0 | — | https://github.com/timothee-haudebourg/khronos-egl | crates.io |
+| khronos_api | 3.1.0 | Apache-2.0 | — | https://github.com/brendanzab/gl-rs/ | crates.io |
+| kurbo | 0.13.1 | Apache-2.0 OR MIT | — | https://github.com/linebender/kurbo | crates.io |
+| lazy_static | 1.5.1 | MIT OR Apache-2.0 | — | https://github.com/rust-lang-nursery/lazy-static.rs | crates.io |
+| lebe | 0.5.3 | BSD-3-Clause | — | https://github.com/johannesvollmer/lebe | crates.io |
+| libc | 0.2.191 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/libc | crates.io |
+| libfuzzer-sys | 0.4.13 | (MIT OR Apache-2.0) AND NCSA | — | https://github.com/rust-fuzz/libfuzzer | crates.io |
+| libloading | 0.8.9 | ISC | — | https://github.com/nagisa/rust_libloading/ | crates.io |
+| libm | 0.2.16 | MIT | — | https://github.com/rust-lang/compiler-builtins | crates.io |
+| libredox | 0.1.25 | MIT | — | https://gitlab.redox-os.org/redox-os/libredox.git | crates.io |
+| linebender_resource_handle | 0.1.1 | Apache-2.0 OR MIT | — | https://github.com/linebender/raw_resource_handle | crates.io |
+| link-section | 0.19.5 | Apache-2.0 OR MIT | — | https://github.com/mmastrac/linktime | crates.io |
+| linktime-proc-macro | 0.2.3 | Apache-2.0 OR MIT | — | https://github.com/mmastrac/linktime | crates.io |
+| linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | — | https://github.com/sunfishcode/linux-raw-sys | crates.io |
+| litemap | 0.8.3 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| litrs | 1.1.0 | MIT OR Apache-2.0 | — | https://github.com/LukasKalbertodt/litrs | crates.io |
+| lock_api | 0.4.14 | MIT OR Apache-2.0 | — | https://github.com/Amanieu/parking_lot | crates.io |
+| log | 0.4.35 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/log | crates.io |
+| loop9 | 0.1.5 | MIT | — | https://gitlab.com/kornelski/loop9.git | crates.io |
+| lyon_geom | 1.0.20 | MIT OR Apache-2.0 | — | https://github.com/nical/lyon | crates.io |
+| lyon_path | 1.0.19 | MIT OR Apache-2.0 | — | https://github.com/nical/lyon | crates.io |
+| mac-notification-sys | 0.6.16 | MIT/Apache-2.0 | — | https://github.com/h4llow3En/mac-notification-sys | crates.io |
+| mach2 | 0.6.0 | BSD-2-Clause OR MIT OR Apache-2.0 | — | https://github.com/JohnTitor/mach2 | crates.io |
+| macro_rules_attribute | 0.2.3 | Apache-2.0 OR MIT OR Zlib | — | https://github.com/danielhenrymantilla/macro_rules_attribute-rs | crates.io |
+| macro_rules_attribute-proc_macro | 0.2.3 | Apache-2.0 OR MIT OR Zlib | — | https://github.com/danielhenrymantilla/macro_rules_attribute-rs | crates.io |
+| maybe-rayon | 0.1.1 | MIT | — | https://github.com/shssoichiro/maybe-rayon | crates.io |
+| md-5 | 0.11.0 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/hashes | crates.io |
+| memchr | 2.8.4 | Unlicense OR MIT | — | https://github.com/BurntSushi/memchr | crates.io |
+| memmap2 | 0.9.12 | MIT OR Apache-2.0 | — | https://github.com/RazrFalcon/memmap2-rs | crates.io |
+| memoffset | 0.9.1 | MIT | — | https://github.com/Gilnaa/memoffset | crates.io |
+| minimal-lexical | 0.2.1 | MIT/Apache-2.0 | — | https://github.com/Alexhuszagh/minimal-lexical | crates.io |
+| miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 | — | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide | crates.io |
+| miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | — | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide | crates.io |
+| mio | 1.2.6 | MIT | — | https://github.com/tokio-rs/mio | crates.io |
+| moxcms | 0.8.2 | BSD-3-Clause OR Apache-2.0 | — | https://github.com/awxkee/moxcms.git | crates.io |
+| multiversion | 0.8.1 | MIT OR Apache-2.0 | — | https://github.com/calebzulawski/multiversion | crates.io |
+| multiversion-macros | 0.8.1 | MIT OR Apache-2.0 | — | https://github.com/calebzulawski/multiversion | crates.io |
+| multiversion_no_op | 1.0.0 | Apache-2.0 OR MIT | — | https://github.com/hsivonen/multiversion_no_op | crates.io |
+| naga | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu | crates.io |
+| naga-types | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu | crates.io |
+| ndk | 0.9.0 | MIT OR Apache-2.0 | — | https://github.com/rust-mobile/ndk | crates.io |
+| ndk-context | 0.1.1 | MIT OR Apache-2.0 | — | https://github.com/rust-windowing/android-ndk-rs | crates.io |
+| ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 | — | https://github.com/rust-mobile/ndk | crates.io |
+| new_debug_unreachable | 1.0.6 | MIT | — | https://github.com/mbrubeck/rust-debug-unreachable | crates.io |
+| no_std_io2 | 0.9.4 | Apache-2.0 OR MIT | — | https://github.com/wcampbell0x2a/no-std-io2 | crates.io |
+| nom | 7.1.3 | MIT | — | https://github.com/Geal/nom | crates.io |
+| nom | 8.0.0 | MIT | — | https://github.com/rust-bakery/nom | crates.io |
+| noop_proc_macro | 0.3.0 | MIT | — | https://github.com/lu-zero/noop_proc_macro | crates.io |
+| notify-rust | 4.19.0 | MIT OR Apache-2.0 | — | https://github.com/hoodie/notify-rust | crates.io |
+| ntapi | 0.4.3 | Apache-2.0 OR MIT | — | https://github.com/MSxDOS/ntapi | crates.io |
+| num | 0.4.3 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num | crates.io |
+| num-bigint | 0.4.8 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-bigint | crates.io |
+| num-bigint-dig | 0.9.1 | MIT/Apache-2.0 | — | https://github.com/dignifiedquire/num-bigint | crates.io |
+| num-complex | 0.4.6 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-complex | crates.io |
+| num-conv | 0.2.2 | MIT OR Apache-2.0 | — | https://github.com/jhpratt/num-conv | crates.io |
+| num-derive | 0.4.2 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-derive | crates.io |
+| num-integer | 0.1.47 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-integer | crates.io |
+| num-iter | 0.1.46 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-iter | crates.io |
+| num-rational | 0.4.2 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-rational | crates.io |
+| num-traits | 0.2.19 | MIT OR Apache-2.0 | — | https://github.com/rust-num/num-traits | crates.io |
+| num_cpus | 1.17.0 | MIT OR Apache-2.0 | — | https://github.com/seanmonstar/num_cpus | crates.io |
+| num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 | — | https://github.com/illicitonion/num_enum | crates.io |
+| num_enum_derive | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 | — | https://github.com/illicitonion/num_enum | crates.io |
+| objc-sys | 0.3.5 | MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2 | 0.5.3 | MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2 | 0.6.5 | MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-app-kit | 0.2.2 | MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-app-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-audio-toolbox | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-avf-audio | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-core-audio | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-core-audio-types | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-core-data | 0.2.2 | MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-core-graphics | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-core-image | 0.2.2 | MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-core-text | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-core-video | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-encode | 4.1.0 | MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-foundation | 0.2.2 | MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-foundation | 0.3.2 | MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-io-surface | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-metal | 0.2.2 | MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-metal | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-quartz-core | 0.2.2 | MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-quartz-core | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-security | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-ui-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-uniform-type-identifiers | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| objc2-user-notifications | 0.3.2 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/madsmtm/objc2 | crates.io |
+| object | 0.40.0 | Apache-2.0 OR MIT | — | https://github.com/gimli-rs/object | crates.io |
+| once_cell | 1.21.4 | MIT OR Apache-2.0 | — | https://github.com/matklad/once_cell | crates.io |
+| oo7 | 0.7.3 | MIT | — | https://github.com/linux-credentials/oo7 | crates.io |
+| oorandom | 11.1.5 | MIT | — | https://hg.sr.ht/~icefox/oorandom | crates.io |
+| open | 5.4.5 | MIT | — | https://github.com/Byron/open-rs | crates.io |
+| option-ext | 0.2.0 | MPL-2.0 | — | https://github.com/soc/option-ext.git | crates.io |
+| ordered-float | 5.5.1 | MIT | — | https://github.com/reem/rust-ordered-float | crates.io |
+| ordered-stream | 0.2.0 | MIT OR Apache-2.0 | — | https://github.com/danieldg/ordered-stream | crates.io |
+| owned_ttf_parser | 0.25.1 | Apache-2.0 | — | https://github.com/alexheretic/owned-ttf-parser | crates.io |
+| page_size | 0.6.0 | MIT/Apache-2.0 | — | https://github.com/Elzair/page_size_rs | crates.io |
+| parking | 2.2.1 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/parking | crates.io |
+| parking_lot | 0.12.5 | MIT OR Apache-2.0 | — | https://github.com/Amanieu/parking_lot | crates.io |
+| parking_lot_core | 0.9.12 | MIT OR Apache-2.0 | — | https://github.com/Amanieu/parking_lot | crates.io |
+| paste | 1.0.15 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/paste | crates.io |
+| pastey | 0.1.1 | MIT OR Apache-2.0 | — | https://github.com/as1100k/pastey | crates.io |
+| pastey | 0.2.3 | MIT OR Apache-2.0 | — | https://github.com/as1100k/pastey | crates.io |
+| pathfinder_geometry | 0.5.1 | MIT/Apache-2.0 | — | https://github.com/servo/pathfinder | crates.io |
+| pathfinder_simd | 0.5.7 | MIT OR Apache-2.0 | — | https://github.com/servo/pathfinder | crates.io |
+| pbkdf2 | 0.13.0 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/password-hashes | crates.io |
+| percent-encoding | 2.3.2 | MIT OR Apache-2.0 | — | https://github.com/servo/rust-url/ | crates.io |
+| perf-event-data | 0.1.8 | MIT OR Apache-2.0 | — | https://github.com/Phantomical/perf-event-data.git | crates.io |
+| perf-event-open-sys2 | 5.0.6 | MIT OR Apache-2.0 | — | https://github.com/Phantomical/perf-event.git | crates.io |
+| perf-event2 | 0.7.4 | MIT OR Apache-2.0 | — | https://github.com/Phantomical/perf-event.git | crates.io |
+| phf | 0.13.1 | MIT | — | https://github.com/rust-phf/rust-phf | crates.io |
+| phf_generator | 0.13.1 | MIT | — | https://github.com/rust-phf/rust-phf | crates.io |
+| phf_macros | 0.13.1 | MIT | — | https://github.com/rust-phf/rust-phf | crates.io |
+| phf_shared | 0.13.1 | MIT | — | https://github.com/rust-phf/rust-phf | crates.io |
+| pico-args | 0.5.0 | MIT | — | https://github.com/RazrFalcon/pico-args | crates.io |
+| pin-project | 1.2.0 | Apache-2.0 OR MIT | — | https://github.com/taiki-e/pin-project | crates.io |
+| pin-project-internal | 1.2.0 | Apache-2.0 OR MIT | — | https://github.com/taiki-e/pin-project | crates.io |
+| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT | — | https://github.com/taiki-e/pin-project-lite | crates.io |
+| piper | 0.2.5 | MIT OR Apache-2.0 | — | https://github.com/smol-rs/piper | crates.io |
+| pkg-config | 0.3.34 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/pkg-config-rs | crates.io |
+| plotters | 0.3.7 | MIT | — | https://github.com/plotters-rs/plotters | crates.io |
+| plotters-backend | 0.3.7 | MIT | — | https://github.com/plotters-rs/plotters | crates.io |
+| plotters-svg | 0.3.7 | MIT | — | https://github.com/plotters-rs/plotters.git | crates.io |
+| png | 0.18.1 | MIT OR Apache-2.0 | — | https://github.com/image-rs/image-png | crates.io |
+| polling | 3.12.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/polling | crates.io |
+| pollster | 0.2.5 | Apache-2.0/MIT | — | https://github.com/zesterer/pollster | crates.io |
+| pollster | 0.4.0 | Apache-2.0/MIT | — | https://github.com/zesterer/pollster | crates.io |
+| polycool | 0.4.0 | MIT OR Apache-2.0 | — | https://github.com/linebender/kurbo | crates.io |
+| portable-atomic | 1.15.0 | Apache-2.0 OR MIT | — | https://github.com/taiki-e/portable-atomic | crates.io |
+| portable-atomic-util | 0.2.8 | Apache-2.0 OR MIT | — | https://github.com/taiki-e/portable-atomic-util | crates.io |
+| postage | 0.5.0 | MIT | — | https://github.com/austinjones/postage-rs | crates.io |
+| potential_utf | 0.1.6 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| powerfmt | 0.2.1 | MIT OR Apache-2.0 | — | https://github.com/jhpratt/powerfmt | crates.io |
+| ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 | — | https://github.com/cryptocorrosion/cryptocorrosion | crates.io |
+| presser | 0.3.1 | MIT OR Apache-2.0 | — | https://github.com/EmbarkStudios/presser | crates.io |
+| primal-check | 0.3.4 | MIT OR Apache-2.0 | — | https://github.com/huonw/primal | crates.io |
+| proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 | — | https://github.com/bkchr/proc-macro-crate | crates.io |
+| proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/proc-macro2 | crates.io |
+| profiling | 1.0.18 | MIT OR Apache-2.0 | — | https://github.com/aclysma/profiling | crates.io |
+| profiling-procmacros | 1.0.18 | MIT OR Apache-2.0 | — | https://github.com/aclysma/profiling | crates.io |
+| proptest | 1.12.0 | MIT OR Apache-2.0 | — | https://github.com/proptest-rs/proptest | crates.io |
+| proptest-macro | 0.6.0 | MIT OR Apache-2.0 | — | https://github.com/proptest-rs/proptest | crates.io |
+| pxfm | 0.2.2 | BSD-3-Clause OR Apache-2.0 | — | https://github.com/awxkee/pxfm | crates.io |
+| qoi | 0.4.1 | MIT/Apache-2.0 | — | https://github.com/aldanor/qoi-rust | crates.io |
+| quick-error | 1.2.3 | MIT/Apache-2.0 | — | http://github.com/tailhook/quick-error | crates.io |
+| quick-error | 2.0.1 | MIT/Apache-2.0 | — | http://github.com/tailhook/quick-error | crates.io |
+| quick-xml | 0.41.0 | MIT | — | https://github.com/tafia/quick-xml | crates.io |
+| quote | 1.0.47 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/quote | crates.io |
+| r-efi | 5.3.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | — | https://github.com/r-efi/r-efi | crates.io |
+| r-efi | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | — | https://github.com/r-efi/r-efi | crates.io |
+| rand | 0.8.8 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand | crates.io |
+| rand | 0.9.5 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand | crates.io |
+| rand | 0.10.5 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand | crates.io |
+| rand_chacha | 0.3.1 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand | crates.io |
+| rand_chacha | 0.9.0 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand | crates.io |
+| rand_core | 0.6.4 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand | crates.io |
+| rand_core | 0.9.5 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand | crates.io |
+| rand_core | 0.10.1 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rand_core | crates.io |
+| rand_xorshift | 0.5.0 | MIT OR Apache-2.0 | — | https://github.com/rust-random/rngs | crates.io |
+| range-alloc | 0.1.5 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/range-alloc | crates.io |
+| rangemap | 1.9.0 | MIT/Apache-2.0 | — | https://github.com/jeffparsons/rangemap | crates.io |
+| rav1e | 0.8.1 | BSD-2-Clause | — | https://github.com/xiph/rav1e/ | crates.io |
+| ravif | 0.13.0 | BSD-3-Clause | — | https://github.com/kornelski/cavif-rs | crates.io |
+| raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib | — | https://github.com/rust-windowing/raw-window-handle | crates.io |
+| raw-window-metal | 1.1.0 | MIT OR Apache-2.0 | — | https://github.com/rust-windowing/raw-window-metal | crates.io |
+| rayon | 1.12.0 | MIT OR Apache-2.0 | — | https://github.com/rayon-rs/rayon | crates.io |
+| rayon-core | 1.13.0 | MIT OR Apache-2.0 | — | https://github.com/rayon-rs/rayon | crates.io |
+| read-fonts | 0.37.0 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations | crates.io |
+| read-fonts | 0.41.0 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations | crates.io |
+| read-fonts | 0.47.0 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations | crates.io |
+| redox_syscall | 0.5.18 | MIT | — | https://gitlab.redox-os.org/redox-os/syscall | crates.io |
+| redox_users | 0.5.3 | MIT | — | https://gitlab.redox-os.org/redox-os/users | crates.io |
+| ref-cast | 1.0.27 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/ref-cast | crates.io |
+| ref-cast-impl | 1.0.27 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/ref-cast | crates.io |
+| regex | 1.13.2 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/regex | crates.io |
+| regex-automata | 0.4.19 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/regex | crates.io |
+| regex-syntax | 0.8.12 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/regex | crates.io |
+| renderdoc-sys | 1.1.0 | MIT OR Apache-2.0 | — | https://github.com/ebkalderon/renderdoc-rs | crates.io |
+| resvg | 0.49.0 | Apache-2.0 OR MIT | — | https://github.com/linebender/resvg | crates.io |
+| rgb | 0.8.53 | MIT | — | https://github.com/kornelski/rust-rgb | crates.io |
+| ring | 0.17.14 | Apache-2.0 AND ISC | — | https://github.com/briansmith/ring | crates.io |
+| roxmltree | 0.21.3 | MIT OR Apache-2.0 | — | https://github.com/RazrFalcon/roxmltree | crates.io |
+| rustc-demangle | 0.1.28 | MIT/Apache-2.0 | — | https://github.com/rust-lang/rustc-demangle | crates.io |
+| rustc-hash | 1.1.0 | Apache-2.0/MIT | — | https://github.com/rust-lang-nursery/rustc-hash | crates.io |
+| rustc-hash | 2.1.5 | Apache-2.0 OR MIT | — | https://github.com/rust-lang/rustc-hash | crates.io |
+| rustc_version | 0.4.1 | MIT OR Apache-2.0 | — | https://github.com/djc/rustc-version-rs | crates.io |
+| rustfft | 6.4.1 | MIT OR Apache-2.0 | — | https://github.com/ejmahler/RustFFT | crates.io |
+| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | — | https://github.com/bytecodealliance/rustix | crates.io |
+| rustls | 0.23.49 | Apache-2.0 OR ISC OR MIT | — | https://github.com/rustls/rustls | crates.io |
+| rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 | — | https://github.com/rustls/pki-types | crates.io |
+| rustls-webpki | 0.103.17 | ISC | — | https://github.com/rustls/webpki | crates.io |
+| rustversion | 1.0.23 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/rustversion | crates.io |
+| rusty-fork | 0.3.1 | MIT/Apache-2.0 | — | https://github.com/altsysrq/rusty-fork | crates.io |
+| ryu | 1.0.23 | Apache-2.0 OR BSL-1.0 | — | https://github.com/dtolnay/ryu | crates.io |
+| same-file | 1.0.6 | Unlicense/MIT | — | https://github.com/BurntSushi/same-file | crates.io |
+| schemars | 1.2.3 | MIT | — | https://github.com/GREsau/schemars | crates.io |
+| schemars_derive | 1.2.3 | MIT | — | https://github.com/GREsau/schemars | crates.io |
+| scoped-tls | 1.0.1 | MIT/Apache-2.0 | — | https://github.com/alexcrichton/scoped-tls | crates.io |
+| scopeguard | 1.2.0 | MIT OR Apache-2.0 | — | https://github.com/bluss/scopeguard | crates.io |
+| seahash | 4.1.0 | MIT | — | https://gitlab.redox-os.org/redox-os/seahash | crates.io |
+| self_cell | 1.3.0 | Apache-2.0 OR GPL-2.0-only | — | https://github.com/Voultapher/self_cell | crates.io |
+| semver | 1.0.28 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/semver | crates.io |
+| serde | 1.0.230 | MIT OR Apache-2.0 | — | https://github.com/serde-rs/serde | crates.io |
+| serde_bytes | 0.11.19 | MIT OR Apache-2.0 | — | https://github.com/serde-rs/bytes | crates.io |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 | — | https://github.com/serde-rs/serde | crates.io |
+| serde_derive | 1.0.230 | MIT OR Apache-2.0 | — | https://github.com/serde-rs/serde | crates.io |
+| serde_derive_internals | 0.30.0 | MIT OR Apache-2.0 | — | https://github.com/serde-rs/serde | crates.io |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | — | https://github.com/serde-rs/json | crates.io |
+| serde_repr | 0.1.21 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/serde-repr | crates.io |
+| serde_spanned | 0.6.9 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml | crates.io |
+| serde_spanned | 1.1.3 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml | crates.io |
+| serde_urlencoded | 0.7.1 | MIT/Apache-2.0 | — | https://github.com/nox/serde_urlencoded | crates.io |
+| sha1_smol | 1.0.1 | BSD-3-Clause | — | https://github.com/mitsuhiko/sha1-smol | crates.io |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 | — | https://github.com/RustCrypto/hashes | crates.io |
+| shlex | 2.0.1 | MIT OR Apache-2.0 | — | https://github.com/comex/rust-shlex | crates.io |
+| signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 | — | https://github.com/vorner/signal-hook | crates.io |
+| simd-adler32 | 0.3.10 | MIT | — | https://github.com/mcountryman/simd-adler32 | crates.io |
+| simd_cesu8 | 1.2.1 | Apache-2.0 OR MIT | — | https://github.com/seancroach/simd_cesu8 | crates.io |
+| simd_helpers | 0.1.1 | MIT | — | https://github.com/lu-zero/simd_helpers | crates.io |
+| simdutf8 | 0.1.5 | MIT OR Apache-2.0 | — | https://github.com/rusticstuff/simdutf8 | crates.io |
+| simplecss | 0.2.2 | Apache-2.0 OR MIT | — | https://github.com/linebender/simplecss | crates.io |
+| siphasher | 1.0.5 | MIT OR Apache-2.0 | — | https://github.com/jedisct1/rust-siphash | crates.io |
+| skrifa | 0.40.0 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations | crates.io |
+| skrifa | 0.44.0 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations | crates.io |
+| skrifa | 0.50.0 | MIT OR Apache-2.0 | — | https://github.com/googlefonts/fontations | crates.io |
+| slab | 0.4.12 | MIT | — | https://github.com/tokio-rs/slab | crates.io |
+| slotmap | 1.1.1 | Zlib | — | https://github.com/orlp/slotmap | crates.io |
+| smallvec | 1.16.6 | MIT OR Apache-2.0 | — | https://github.com/smallvec/smallvec | crates.io |
+| smol | 2.0.2 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/smol | crates.io |
+| smol_str | 0.3.7 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/rust-analyzer/tree/master/lib/smol_str | crates.io |
+| socket2 | 0.6.7 | MIT OR Apache-2.0 | — | https://github.com/rust-lang/socket2 | crates.io |
+| spin | 0.9.9 | MIT | — | https://github.com/mvdnes/spin-rs.git | crates.io |
+| spin | 0.10.1 | MIT | — | https://github.com/mvdnes/spin-rs.git | crates.io |
+| spirv | 0.4.0+sdk-1.4.341.0 | Apache-2.0 | — | https://github.com/gfx-rs/rspirv | crates.io |
+| stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 | — | https://github.com/storyyeller/stable_deref_trait | crates.io |
+| static_assertions | 1.1.0 | MIT OR Apache-2.0 | — | https://github.com/nvzqz/static-assertions-rs | crates.io |
+| strength_reduce | 0.2.4 | MIT OR Apache-2.0 | — | http://github.com/ejmahler/strength_reduce | crates.io |
+| strict-num | 0.1.1 | MIT | — | https://github.com/RazrFalcon/strict-num | crates.io |
+| strum | 0.28.0 | MIT | — | https://github.com/Peternator7/strum | crates.io |
+| strum_macros | 0.28.0 | MIT | — | https://github.com/Peternator7/strum | crates.io |
+| subtle | 2.6.1 | BSD-3-Clause | — | https://github.com/dalek-cryptography/subtle | crates.io |
+| svg_fmt | 0.4.5 | MIT/Apache-2.0 | — | https://github.com/nical/rust_debug | crates.io |
+| svgtypes | 0.16.2 | Apache-2.0 OR MIT | — | https://github.com/linebender/svgtypes | crates.io |
+| swash | 0.2.11 | Apache-2.0 OR MIT | — | https://github.com/dfrg/swash | crates.io |
+| syn | 2.0.119 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/syn | crates.io |
+| syn | 3.0.10 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/syn | crates.io |
+| synstructure | 0.14.0 | MIT | — | https://github.com/mystor/synstructure | crates.io |
+| sys-locale | 0.3.2 | MIT OR Apache-2.0 | — | https://github.com/1Password/sys-locale | crates.io |
+| sysinfo | 0.31.4 | MIT | — | https://github.com/GuillaumeGomez/sysinfo | crates.io |
+| taffy | 0.16.1 | MIT | — | https://github.com/DioxusLabs/taffy | crates.io |
+| target-features | 0.1.6 | MIT OR Apache-2.0 | — | https://github.com/calebzulawski/target-features | crates.io |
+| tauri-winrt-notification | 0.8.1 | MIT OR Apache-2.0 | — | https://github.com/tauri-apps/winrt-notification | crates.io |
+| tempfile | 3.27.0 | MIT OR Apache-2.0 | — | https://github.com/Stebalien/tempfile | crates.io |
+| termcolor | 1.4.1 | Unlicense OR MIT | — | https://github.com/BurntSushi/termcolor | crates.io |
+| thiserror | 1.0.69 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/thiserror | crates.io |
+| thiserror | 2.0.21 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/thiserror | crates.io |
+| thiserror-impl | 1.0.69 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/thiserror | crates.io |
+| thiserror-impl | 2.0.21 | MIT OR Apache-2.0 | — | https://github.com/dtolnay/thiserror | crates.io |
+| tiff | 0.11.3 | MIT | — | https://github.com/image-rs/image-tiff | crates.io |
+| time | 0.3.55 | MIT OR Apache-2.0 | — | https://github.com/time-rs/time | crates.io |
+| time-core | 0.1.9 | MIT OR Apache-2.0 | — | https://github.com/time-rs/time | crates.io |
+| tiny-keccak | 2.0.2 | CC0-1.0 | — | — | crates.io |
+| tiny-skia | 0.12.0 | BSD-3-Clause | — | https://github.com/linebender/tiny-skia | crates.io |
+| tiny-skia-path | 0.12.0 | BSD-3-Clause | — | https://github.com/linebender/tiny-skia/tree/master/path | crates.io |
+| tinystr | 0.8.5 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| tinytemplate | 1.2.1 | Apache-2.0 OR MIT | — | https://github.com/bheisler/TinyTemplate | crates.io |
+| tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT | — | https://github.com/Lokathor/tinyvec | crates.io |
+| tokio | 1.54.2 | MIT | — | https://github.com/tokio-rs/tokio | crates.io |
+| toml | 0.8.23 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml | crates.io |
+| toml | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml | crates.io |
+| toml_datetime | 0.6.11 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml | crates.io |
+| toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml | crates.io |
+| toml_edit | 0.22.27 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml | crates.io |
+| toml_edit | 0.25.22+spec-1.1.0 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml | crates.io |
+| toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml | crates.io |
+| toml_write | 0.1.2 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml | crates.io |
+| toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 | — | https://github.com/toml-rs/toml | crates.io |
+| tracing | 0.1.45 | MIT | — | https://github.com/tokio-rs/tracing | crates.io |
+| tracing-attributes | 0.1.32 | MIT | — | https://github.com/tokio-rs/tracing | crates.io |
+| tracing-core | 0.1.37 | MIT | — | https://github.com/tokio-rs/tracing | crates.io |
+| transpose | 0.2.3 | MIT OR Apache-2.0 | — | https://github.com/ejmahler/transpose | crates.io |
+| ttf-parser | 0.25.1 | MIT OR Apache-2.0 | — | https://github.com/harfbuzz/ttf-parser | crates.io |
+| typenum | 1.20.1 | MIT OR Apache-2.0 | — | https://github.com/paholg/typenum | crates.io |
+| uds_windows | 1.2.1 | MIT | — | https://github.com/haraldh/rust_uds_windows | crates.io |
+| unarray | 0.1.4 | MIT OR Apache-2.0 | — | https://github.com/cameron1024/unarray | crates.io |
+| unicode-bidi | 0.3.18 | MIT OR Apache-2.0 | — | https://github.com/servo/unicode-bidi | crates.io |
+| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | — | https://github.com/dtolnay/unicode-ident | crates.io |
+| unicode-linebreak | 0.1.5 | Apache-2.0 | — | https://github.com/axelf4/unicode-linebreak | crates.io |
+| unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 | — | https://github.com/unicode-rs/unicode-normalization | crates.io |
+| unicode-properties | 0.1.3 | MIT/Apache-2.0 | — | https://github.com/unicode-rs/unicode-properties | crates.io |
+| unicode-script | 0.5.9 | MIT OR Apache-2.0 | — | https://github.com/unicode-rs/unicode-script | crates.io |
+| unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 | — | https://github.com/unicode-rs/unicode-segmentation | crates.io |
+| unicode-vo | 0.1.0 | MIT/Apache-2.0 | — | https://github.com/RazrFalcon/unicode-vo | crates.io |
+| unicode-width | 0.2.3 | MIT OR Apache-2.0 | — | https://github.com/unicode-rs/unicode-width | crates.io |
+| untrusted | 0.9.0 | ISC | — | https://github.com/briansmith/untrusted | crates.io |
+| ureq | 2.12.1 | MIT OR Apache-2.0 | — | https://github.com/algesten/ureq | crates.io |
+| url | 2.5.9 | MIT OR Apache-2.0 | — | https://github.com/servo/rust-url | crates.io |
+| usvg | 0.49.0 | Apache-2.0 OR MIT | — | https://github.com/linebender/resvg | crates.io |
+| utf8_iter | 1.1.0 | Apache-2.0 OR MIT | — | https://github.com/hsivonen/utf8_iter | crates.io |
+| utf_types | 1.0.0 | Apache-2.0 OR MIT | — | https://github.com/hsivonen/utf_types | crates.io |
+| uuid | 1.29.3 | Apache-2.0 OR MIT | — | https://github.com/uuid-rs/uuid | crates.io |
+| v_frame | 0.3.9 | BSD-2-Clause | — | https://github.com/rust-av/v_frame | crates.io |
+| vcpkg | 0.2.15 | MIT/Apache-2.0 | — | https://github.com/mcgoo/vcpkg-rs | crates.io |
+| version_check | 0.9.5 | MIT/Apache-2.0 | — | https://github.com/SergioBenitez/version_check | crates.io |
+| vswhom | 0.1.0 | MIT | — | https://github.com/nabijaczleweli/vswhom.rs | crates.io |
+| vswhom-sys | 0.1.3 | MIT | — | https://github.com/nabijaczleweli/vswhom-sys.rs | crates.io |
+| wait-timeout | 0.2.1 | MIT/Apache-2.0 | — | https://github.com/alexcrichton/wait-timeout | crates.io |
+| waker-fn | 1.2.0 | Apache-2.0 OR MIT | — | https://github.com/smol-rs/waker-fn | crates.io |
+| walkdir | 2.5.1 | Unlicense/MIT | — | https://github.com/BurntSushi/walkdir | crates.io |
+| wasi | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | — | https://github.com/bytecodealliance/wasi | crates.io |
+| wasip2 | 1.0.4+wasi-0.2.12 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | — | https://github.com/bytecodealliance/wasi-rs | crates.io |
+| wasm-bindgen | 0.2.130 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen | crates.io |
+| wasm-bindgen-futures | 0.4.80 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures | crates.io |
+| wasm-bindgen-macro | 0.2.130 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro | crates.io |
+| wasm-bindgen-macro-support | 0.2.130 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support | crates.io |
+| wasm-bindgen-shared | 0.2.130 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared | crates.io |
+| wasm_thread | 0.3.3 | Apache-2.0 OR MIT | — | https://github.com/chemicstry/wasm_thread | crates.io |
+| wayland-backend | 0.3.17 | MIT | — | https://github.com/smithay/wayland-rs | crates.io |
+| wayland-client | 0.31.15 | MIT | — | https://github.com/smithay/wayland-rs | crates.io |
+| wayland-cursor | 0.31.14 | MIT | — | https://github.com/smithay/wayland-rs | crates.io |
+| wayland-protocols | 0.32.13 | MIT | — | https://github.com/smithay/wayland-rs | crates.io |
+| wayland-protocols-plasma | 0.3.12 | MIT | — | https://github.com/smithay/wayland-rs | crates.io |
+| wayland-protocols-wlr | 0.3.12 | MIT | — | https://github.com/smithay/wayland-rs | crates.io |
+| wayland-scanner | 0.31.11 | MIT | — | https://github.com/smithay/wayland-rs | crates.io |
+| wayland-sys | 0.31.11 | MIT | — | https://github.com/smithay/wayland-rs | crates.io |
+| web-sys | 0.3.107 | MIT OR Apache-2.0 | — | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys | crates.io |
+| web-time | 1.1.0 | MIT OR Apache-2.0 | — | https://github.com/daxpedda/web-time | crates.io |
+| webpki-roots | 0.26.11 | CDLA-Permissive-2.0 | — | https://github.com/rustls/webpki-roots | crates.io |
+| webpki-roots | 1.0.12 | CDLA-Permissive-2.0 | — | https://github.com/rustls/webpki-roots | crates.io |
+| weezl | 0.1.12 | MIT OR Apache-2.0 | — | https://github.com/image-rs/weezl | crates.io |
+| wgpu | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu | crates.io |
+| wgpu-core | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu | crates.io |
+| wgpu-core-deps-apple | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu | crates.io |
+| wgpu-core-deps-emscripten | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu | crates.io |
+| wgpu-core-deps-linux-android-bsd | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu | crates.io |
+| wgpu-core-deps-wasm | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu | crates.io |
+| wgpu-core-deps-windows | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu | crates.io |
+| wgpu-hal | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu | crates.io |
+| wgpu-naga-bridge | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu | crates.io |
+| wgpu-sync | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu | crates.io |
+| wgpu-types | 31.0.1 | MIT OR Apache-2.0 | — | https://github.com/gfx-rs/wgpu | crates.io |
+| which | 8.0.7 | MIT | — | https://github.com/harryfei/which-rs.git | crates.io |
+| winapi | 0.3.9 | MIT/Apache-2.0 | — | https://github.com/retep998/winapi-rs | crates.io |
+| winapi-i686-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 | — | https://github.com/retep998/winapi-rs | crates.io |
+| winapi-util | 0.1.11 | Unlicense OR MIT | — | https://github.com/BurntSushi/winapi-util | crates.io |
+| winapi-x86_64-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 | — | https://github.com/retep998/winapi-rs | crates.io |
+| windows | 0.57.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows | 0.61.3 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows | 0.62.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-capture | 1.5.0 | MIT | — | https://github.com/NiiightmareXD/windows-capture | crates.io |
+| windows-collections | 0.2.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-collections | 0.3.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-core | 0.57.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-core | 0.61.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-core | 0.62.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-future | 0.2.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-future | 0.3.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-implement | 0.57.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-implement | 0.60.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-interface | 0.57.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-interface | 0.59.3 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-link | 0.1.3 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-link | 0.2.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-link | 0.100.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-numerics | 0.2.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-numerics | 0.3.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-registry | 0.6.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-result | 0.1.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-result | 0.3.4 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-result | 0.4.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-strings | 0.4.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-strings | 0.5.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-sys | 0.52.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-sys | 0.61.2 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-sys | 0.101.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-targets | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-threading | 0.1.0 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-threading | 0.2.1 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows-version | 0.1.7 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows_aarch64_gnullvm | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows_aarch64_msvc | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows_i686_gnu | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows_i686_gnullvm | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows_i686_msvc | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows_x86_64_gnu | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows_x86_64_gnullvm | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 | — | https://github.com/microsoft/windows-rs | crates.io |
+| winnow | 0.7.15 | MIT | — | https://github.com/winnow-rs/winnow | crates.io |
+| winnow | 1.0.5 | MIT | — | https://github.com/winnow-rs/winnow | crates.io |
+| winreg | 0.56.0 | MIT | — | https://github.com/gentoo90/winreg-rs | crates.io |
+| wio | 0.2.2 | MIT/Apache-2.0 | — | https://github.com/retep998/wio-rs | crates.io |
+| wit-bindgen | 0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | — | https://github.com/bytecodealliance/wit-bindgen | crates.io |
+| writeable | 0.6.4 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| x11 | 2.21.0 | MIT | — | https://github.com/AltF02/x11-rs.git | crates.io |
+| x11rb | 0.13.2 | MIT OR Apache-2.0 | — | https://github.com/psychon/x11rb | crates.io |
+| x11rb-protocol | 0.13.2 | MIT OR Apache-2.0 | — | https://github.com/psychon/x11rb | crates.io |
+| xcb | 1.7.1 | MIT | — | https://github.com/rust-x-bindings/rust-xcb | crates.io |
+| xcursor | 0.3.12 | MIT | — | https://github.com/esposm03/xcursor-rs | crates.io |
+| xkbcommon | 0.8.0 | MIT | — | https://github.com/rust-x-bindings/xkbcommon-rs | crates.io |
+| xkeysym | 0.2.1 | MIT OR Apache-2.0 OR Zlib | — | https://github.com/notgull/xkeysym | crates.io |
+| xml-rs | 0.8.29 | MIT | — | https://github.com/kornelski/xml-rs | crates.io |
+| xmlwriter | 0.1.0 | MIT | — | https://github.com/RazrFalcon/xmlwriter | crates.io |
+| y4m | 0.8.0 | MIT | — | https://github.com/image-rs/y4m.git | crates.io |
+| yazi | 0.2.2 | Apache-2.0 OR MIT | — | https://github.com/dfrg/yazi | crates.io |
+| yeslogic-fontconfig-sys | 6.0.2 | MIT | — | https://github.com/yeslogic/fontconfig-rs | crates.io |
+| yoke | 0.8.4 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| yoke-derive | 0.8.4 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| zbus | 5.19.0 | MIT | — | https://github.com/z-galaxy/zbus/ | crates.io |
+| zbus | 6.6.0 | MIT | — | https://github.com/z-galaxy/zbus/ | crates.io |
+| zbus-lockstep | 0.5.2 | MIT | — | https://github.com/luukvanderduim/zbus-lockstep | crates.io |
+| zbus-lockstep-macros | 0.5.2 | MIT | — | https://github.com/luukvanderduim/zbus-lockstep | crates.io |
+| zbus_macros | 5.19.0 | MIT | — | https://github.com/z-galaxy/zbus/ | crates.io |
+| zbus_macros | 6.6.0 | MIT | — | https://github.com/z-galaxy/zbus/ | crates.io |
+| zbus_names | 4.3.5 | MIT | — | https://github.com/z-galaxy/zbus/ | crates.io |
+| zbus_utils | 6.2.0 | MIT | — | https://github.com/z-galaxy/zbus/ | crates.io |
+| zbus_xml | 5.2.1 | MIT | — | https://github.com/z-galaxy/zbus/ | crates.io |
+| zcheapstr | 1.4.0 | MIT | — | https://github.com/z-galaxy/zcheapstr/ | crates.io |
+| zed-font-kit | 0.3.0 | MIT OR Apache-2.0 | — | https://github.com/servo/font-kit | crates.io |
+| zed-scap | 0.3.0 | MIT | — | https://github.com/helmerapp/scap | crates.io |
+| zed-xim | 0.3.0 | MIT | — | https://github.com/Riey/xim-rs | crates.io |
+| zed-xim-ctext | 0.3.0 | MIT | — | https://github.com/Riey/xim-rs | crates.io |
+| zed-xim-parser | 0.3.0 | MIT | — | https://github.com/Riey/xim-rs | crates.io |
+| zeno | 0.3.3 | Apache-2.0 OR MIT | — | https://github.com/dfrg/zeno | crates.io |
+| zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | — | https://github.com/google/zerocopy | crates.io |
+| zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | — | https://github.com/google/zerocopy | crates.io |
+| zerofrom | 0.1.8 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| zerofrom-derive | 0.1.8 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| zeroize | 1.9.2 | Apache-2.0 OR MIT | — | https://github.com/RustCrypto/utils | crates.io |
+| zeroize_derive | 1.5.0 | Apache-2.0 OR MIT | — | https://github.com/RustCrypto/utils | crates.io |
+| zerotrie | 0.2.5 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| zerovec | 0.11.9 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| zerovec-derive | 0.11.7 | Unicode-3.0 | — | https://github.com/unicode-org/icu4x | crates.io |
+| zgvariant | 2.0.0 | MIT | — | https://github.com/z-galaxy/zgvariant/ | crates.io |
+| zgvariant_derive | 2.0.0 | MIT | — | https://github.com/z-galaxy/zgvariant/ | crates.io |
+| zlib-rs | 0.6.10 | Zlib | — | https://github.com/trifectatechfoundation/zlib-rs | crates.io |
+| zmij | 1.0.23 | MIT | — | https://github.com/dtolnay/zmij | crates.io |
+| zocket | 0.2.1 | MIT | — | https://github.com/z-galaxy/zocket | crates.io |
+| zruntime | 0.2.5 | MIT | — | https://github.com/z-galaxy/zruntime | crates.io |
+| zune-core | 0.5.5 | MIT OR Apache-2.0 OR Zlib | — | https://github.com/etemesi254/zune-image | crates.io |
+| zune-inflate | 0.2.55 | MIT OR Apache-2.0 OR Zlib | — | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-inflate | crates.io |
+| zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib | — | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg | crates.io |
+| zvariant | 5.15.1 | MIT | — | https://github.com/z-galaxy/zbus/ | crates.io |
+| zvariant_derive | 5.15.1 | MIT | — | https://github.com/z-galaxy/zbus/ | crates.io |
+| zvariant_utils | 4.2.0 | MIT | — | https://github.com/z-galaxy/zbus/ | crates.io |
 
 ## Workspace members (first-party)
 

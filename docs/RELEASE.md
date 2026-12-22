@@ -39,7 +39,7 @@ git status --porcelain                 # 必须无输出（干净树）
 LOG_DIR=docs/evidence/gates scripts/gates.sh   # 必须 GATES GREEN / 10 项全 exit 0
 ```
 
-`scripts/gates.sh` 的 10 项：`build`、`test`、`clippy`、`fmt`、
+`scripts/gates.sh` 的 10 项（素材缺失时另有按需的 `demo-media` 一条）：`build`、`test`、`clippy`、`fmt`、
 `build-evidence`、`clippy-evidence`、`api-snapshot`、`dup-ledger`、`dup-selftest`、`smoke`。
 该次运行的 HEAD、未提交文件数与每条退出码写入 `docs/evidence/gates/summary.txt`。
 
@@ -155,7 +155,7 @@ pwsh -File scripts/package-windows.ps1 -FfmpegDir C:\deps\ffmpeg-lgpl -Jobs 4
 | 平台 | 主要产物 | 哈希文件 |
 | --- | --- | --- |
 | macOS | `Editroom-<version>-macos-<arch>.dmg`、`Editroom.app` | `dist/DMG-SHA256.txt`（`shasum -a 256`） |
-| Linux | `Editroom-<version>-linux-<arch>.tar.gz`、`Editroom-<version>-<arch>.AppDir/`、可选 AppImage | 打包日志打印的 `sha256sum`；发布前另行生成校验文件 |
+| Linux | `Editroom-<version>-linux-<arch>.tar.gz`、`Editroom-<version>-<arch>.AppDir/`、可选 AppImage | 脚本不打印 tar.gz 哈希；发布前用 `sha256sum` 另行生成校验文件 |
 | Windows | `Editroom-<version>-windows-x64.zip` | `Editroom-<version>-windows-x64.zip.sha256`、包内 `MANIFEST-SHA256.csv` |
 
 - 每次重新构建都会产生新的哈希；发布前必须对**最终产物**计算 SHA-256（`shasum -a 256` /
@@ -173,7 +173,9 @@ pwsh -File scripts/package-windows.ps1 -FfmpegDir C:\deps\ffmpeg-lgpl -Jobs 4
   repository 与许可分布。当前共 743 个解析包 = 728 个第三方 registry 包 + 15 个 workspace
   成员；缺失 `license` 字段（`NOASSERTION`）0 个；3 个包声明 MPL-2.0，`r-efi`（2 个版本）与
   `self_cell` 的表达式含可选 LGPL/GPL 分支，`tiny-keccak` 无 `repository`。修改依赖或
-  `Cargo.lock` 后必须重新生成并提交该文件（门禁/发布前执行 `--check`）。
+  `Cargo.lock` 后必须重新生成并提交该文件；版本号变更后同样需要重新生成 `THIRD-PARTY-RUST.md`
+  并提交（门禁/发布前执行 `--check`）。`scripts/gates.sh` 目前未包含该 `--check`，需单独执行；
+  本分支不修改 `gates.sh`。
 - 该清单是**元数据清单，不是法律意见**：上游 copyright 文本完整性、OpenH264 专利条款、
   Linux 23 个随包库许可全文与最终法务审核仍待发布前完成（issue 47、`docs/PLATFORM.md` §4）。
   不得为了绕开检查删除/放宽 `NOASSERTION` 统计或隐藏告警。
