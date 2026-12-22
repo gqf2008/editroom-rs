@@ -19,10 +19,17 @@
 //! order of 100–200 ms on one core (see `docs/evidence/p2/render/REPORT.md`),
 //! so this is a still/scrub preview path, not a real-time playback path.
 //! One call on a changed revision also pays `Compositor::new` (LUT bake)
-//! once.
+//! once. The source-colour probe (one ffprobe per media path) is cached
+//! separately in [`PreviewProbeCache`] and reused when a rebuild is only
+//! about the caption overlay (same revision, ffmpeg and media layers), so
+//! transcripts arriving do not re-run ffprobe for every asset.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use editroom_render::{
-    CaptionOverlay, Compositor, Frame, MediaProvider, ReverseBufferConfig, render_spec_from_project,
+    CaptionOverlay, Compositor, Frame, LayerSource, MediaProvider, RenderSpec, ReverseBufferConfig,
+    SourceColor, probe_source_color, probe_source_colors_with, render_spec_from_project,
 };
 
 use crate::Editor;
@@ -97,7 +104,82 @@ pub(crate) struct PreviewCache {
     notes: Vec<String>,
 }
 
+/// Cached source-colour probe results for the preview across compositor
+/// rebuilds. The probe depends only on the ffmpeg binary, the media layers
+/// whose source colour is unspecified (their ids name the notes) and their
+/// paths: an overlay-only rebuild has the same inputs and reuses the
+/// results without starting ffprobe, while a document revision change (or a
+/// different layer set) builds a fresh cache and probes again.
+pub(crate) struct PreviewProbeCache {
+    revision: u64,
+    ffmpeg: PathBuf,
+    /// `(layer id, path)` of every media layer the probe resolves, in spec
+    /// order: the complete probe input set (layer ids are part of the key
+    /// because the notes name them).
+    sources: Vec<(String, String)>,
+    /// Per-path result: the source colour, or the failure text used in the
+    /// note.
+    results: HashMap<PathBuf, std::result::Result<SourceColor, String>>,
+}
+
+// Counts real probe invocations in tests (per thread; the tests in this
+// module run on separate threads).
+#[cfg(test)]
+thread_local! {
+    static PROBE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Editor {
+    /// Fills the source colours of `spec`'s media layers, reusing the cached
+    /// probe results when nothing that affects the probe changed since the
+    /// last preview build: the document `revision`, the ffmpeg binary and
+    /// the exact set of media layers to resolve (layer id + path). A caption
+    /// overlay rebuild changes none of those and does not run ffprobe
+    /// again; any edit bumps the revision and probes again. The notes are
+    /// identical either way.
+    fn probe_preview_source_colors(
+        &mut self,
+        spec: &mut RenderSpec,
+        revision: u64,
+        ffmpeg: &Path,
+    ) -> Vec<String> {
+        let sources: Vec<(String, String)> = spec
+            .layers
+            .iter()
+            .filter_map(|layer| match &layer.source {
+                LayerSource::Media { path } if !path.is_empty() && layer.source_color.is_none() => {
+                    Some((layer.id.clone(), path.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        let reusable = self.preview_probe.as_ref().is_some_and(|cache| {
+            cache.revision == revision && cache.ffmpeg == ffmpeg && cache.sources == sources
+        });
+        if !reusable {
+            self.preview_probe = Some(PreviewProbeCache {
+                revision,
+                ffmpeg: ffmpeg.to_path_buf(),
+                sources,
+                results: HashMap::new(),
+            });
+        }
+        let cache = self
+            .preview_probe
+            .as_mut()
+            .expect("the probe cache was just ensured");
+        probe_source_colors_with(spec, |path| {
+            if let Some(result) = cache.results.get(path) {
+                return result.clone();
+            }
+            #[cfg(test)]
+            PROBE_CALLS.with(|calls| calls.set(calls.get() + 1));
+            let result = probe_source_color(path, ffmpeg).map_err(|error| error.to_string());
+            cache.results.insert(path.to_path_buf(), result.clone());
+            result
+        })
+    }
+
     /// Renders the composed preview at timeline time `t` (seconds): every
     /// visible video track, its grade/LUT, transitions, overlays, titles,
     /// freeze/speed/ramp/reversed source clocks, exactly as the composed
@@ -124,7 +206,9 @@ impl Editor {
     /// entry the composed export uses, so the project's caption track
     /// supplies the style and a hidden track (or no blocks) draws nothing.
     /// The cached compositor is rebuilt when the document revision or the
-    /// caption overlay changed; `None` is the caption-free preview.
+    /// caption overlay changed; a rebuild caused only by the overlay reuses
+    /// the cached source-colour probe results (no ffprobe per asset);
+    /// `None` is the caption-free preview.
     pub fn render_preview_at_with_captions(
         &mut self,
         t: f64,
@@ -147,7 +231,7 @@ impl Editor {
             spec.captions = captions.clone();
             let mut notes = Vec::new();
             if let Some(ffmpeg) = editroom_export::locate_ffmpeg() {
-                notes.extend(editroom_render::probe_source_colors(&mut spec, &ffmpeg));
+                notes.extend(self.probe_preview_source_colors(&mut spec, revision, &ffmpeg));
             }
             let compositor = Compositor::new(spec)?;
             self.preview = Some(PreviewCache {
@@ -285,5 +369,110 @@ mod tests {
             .render_preview_at_with_captions(1.0, Some(&blocks))
             .expect("hidden preview");
         assert_eq!(bright_pixels(&hidden), 0, "hidden track draws no captions");
+    }
+    /// Issue 44: the source-colour probe (one ffprobe per media path) must
+    /// not run again when the preview compositor is rebuilt only because
+    /// the caption overlay changed, but a document revision change must
+    /// probe again — and the probe notes stay the same either way.
+    #[test]
+    fn source_colour_probe_is_reused_across_overlay_rebuilds_and_rerun_on_a_revision() {
+        if editroom_export::locate_ffmpeg().is_none() {
+            eprintln!("skipping: no ffmpeg to probe source colours with");
+            return;
+        }
+        let dir = scratch("probe-cache");
+        let mut project = Project::new(320, 180, 10.0);
+        let missing = dir.join("missing-source.mp4");
+        let asset_id = AssetId::new_v4();
+        project.assets.push(editroom_project::MediaAsset {
+            id: asset_id,
+            path: missing.to_string_lossy().into_owned(),
+            relative_path: None,
+            playable_path: None,
+            name: "missing-source".into(),
+            kind: editroom_project::MediaKind::Video,
+            duration: 2.0,
+            width: 320,
+            height: 180,
+            fps: 30.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        });
+        let track_id = project.video_tracks[0].id;
+        project.clips.push(editroom_project::Clip {
+            id: ClipId::new_v4(),
+            track_id,
+            kind: editroom_project::ClipKind::Video,
+            asset_id: Some(asset_id),
+            start: 0.0,
+            duration: 2.0,
+            ..Default::default()
+        });
+        project.captions = Some(CaptionTrack {
+            hidden: false,
+            style: CaptionStyle {
+                size: 90.0,
+                outline: false,
+                highlight: false,
+                ..CaptionStyle::default()
+            },
+            other: Default::default(),
+        });
+        let room = dir.join("probe-cache.room");
+        project.save(&room).expect("save project");
+        let mut editor = Editor::open(&room).expect("open project");
+        let blocks = caption_blocks();
+        let reset_calls = || PROBE_CALLS.with(|calls| calls.set(0));
+        let calls = || PROBE_CALLS.with(|calls| calls.get());
+
+        reset_calls();
+        let frame = editor
+            .render_preview_at_with_captions(0.5, Some(&blocks))
+            .expect("first preview");
+        assert_eq!((frame.width, frame.height), (320, 180));
+        let first_probes = calls();
+        assert!(
+            first_probes >= 1,
+            "the media layer's source colour is probed"
+        );
+        let notes = editor.preview_notes();
+        assert!(
+            notes
+                .iter()
+                .any(|note| note.contains("source colour probe failed")),
+            "the failed probe is reported: {notes:?}"
+        );
+
+        // Overlay-only change (same revision): the compositor rebuilds, but
+        // the probe inputs are unchanged, so ffprobe does not run again and
+        // the cached probe note is still reported.
+        reset_calls();
+        editor.render_preview_at(0.5).expect("plain preview");
+        assert_eq!(
+            calls(),
+            0,
+            "an overlay-only rebuild must reuse the cached probe results"
+        );
+        let notes = editor.preview_notes();
+        assert!(
+            notes
+                .iter()
+                .any(|note| note.contains("source colour probe failed")),
+            "the cached probe note is kept: {notes:?}"
+        );
+
+        // A document revision change invalidates the cache: probe again.
+        reset_calls();
+        editor.set_captions_hidden(true).expect("hide captions");
+        editor
+            .render_preview_at_with_captions(0.5, Some(&blocks))
+            .expect("preview after edit");
+        assert_eq!(
+            calls(),
+            first_probes,
+            "a revision change probes every media layer again"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

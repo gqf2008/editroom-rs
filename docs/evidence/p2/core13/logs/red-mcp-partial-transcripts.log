@@ -1,0 +1,28 @@
+   Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/core13/crates/editroom-mcp)
+warning: function `caption_failure_summary` is never used
+    --> crates/editroom-mcp/src/engine.rs:5432:4
+     |
+5432 | fn caption_failure_summary(failures: &[editroom_analysis::CaptionFailure]) -> String {
+     |    ^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `editroom-mcp` (lib) generated 1 warning
+    Finished `test` profile [optimized + debuginfo] target(s) in 5.49s
+     Running tests/captions.rs (/Volumes/DataExt/tmp/cargo-targets/core13-56205766/debug/build/editroom-mcp/c5716044b85bcb61/out/captions-c5716044b85bcb61)
+
+running 1 test
+
+thread 'get_frame_reports_partial_transcripts_when_some_assets_fail' (149944608) panicked at crates/editroom-mcp/tests/captions.rs:408:5:
+the partial note reports the missing transcript: Frame at 0.3s.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test get_frame_reports_partial_transcripts_when_some_assets_fail ... FAILED
+
+failures:
+
+failures:
+    get_frame_reports_partial_transcripts_when_some_assets_fail
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.70s
+
+error: test failed, to rerun pass `-p editroom-mcp --test captions`

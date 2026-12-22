@@ -1,0 +1,10 @@
+   Compiling gpui_platform_apple v0.3.0
+   Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/core13/crates/editroom-mcp)
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/core13/crates/editroom-magic)
+   Compiling gpui_platform_macos v0.3.0
+   Compiling gpui_platform v0.3.0
+   Compiling editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/core13/spikes/b-audio-sync)
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/core13/crates/editroom-app)
+   Compiling editroom-spike-c-timeline v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/core13/spikes/c-timeline)
+   Compiling editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/core13/spikes/a-video-to-gpui)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 1m 04s

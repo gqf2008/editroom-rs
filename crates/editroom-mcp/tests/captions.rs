@@ -49,9 +49,27 @@ fn ffmpeg() -> Option<PathBuf> {
     common::find_ffmpeg()
 }
 
+/// A fake whisper.cpp CLI that exits 1 (no transcript output) whenever its
+/// arguments mention `marker` (a source file name) and writes the phrase
+/// otherwise.
+fn fake_whisper_failing_on(dir: &Path, marker: &str) -> PathBuf {
+    let json = r#"{"transcription":[{"offsets":{"from":0,"to":900},"text":" quick brown","tokens":[{"text":" quick","t0":0,"t1":400},{"text":" brown","t0":450,"t1":900}]}]}"#;
+    let body = format!(
+        "#!/bin/sh\ncase \"$*\" in *{marker}*) exit 1;; esac\nout=\"\"\nprev=\"\"\nfor a in \"$@\"; do\n  if [ \"$prev\" = \"-of\" ]; then out=\"$a\"; fi\n  prev=\"$a\"\ndone\nprintf '%s' '{}' > \"$out.json\"\n",
+        json.replace('\'', "'\\''")
+    );
+    shell_script(&dir.join("fake-whisper-cli"), &body)
+}
+
 /// A 2 s mono tone WAV (an asset with sound to caption).
 fn make_wav(ffmpeg: &Path, dir: &Path) -> PathBuf {
     let wav = dir.join("tone.wav");
+    make_tone_wav(ffmpeg, &wav);
+    wav
+}
+
+/// A 2 s mono tone WAV at an explicit path.
+fn make_tone_wav(ffmpeg: &Path, wav: &Path) {
     let status = Command::new(ffmpeg)
         .args([
             "-y",
@@ -65,11 +83,10 @@ fn make_wav(ffmpeg: &Path, dir: &Path) -> PathBuf {
             "-c:a",
             "pcm_s16le",
         ])
-        .arg(&wav)
+        .arg(wav)
         .status()
         .expect("ffmpeg spawns");
     assert!(status.success(), "ffmpeg made the tone");
-    wav
 }
 
 struct Session {
@@ -297,5 +314,125 @@ fn get_frame_draws_captions_and_hides_them_with_the_track() {
         bright_pixels(&hidden),
         0,
         "a hidden caption track draws no captions"
+    );
+}
+
+/// Issue 44 item 5: with several captioned assets where only some
+/// transcribe, `get_frame` still draws the available captions and its note
+/// says the transcripts are partial (naming the failed asset) instead of
+/// suppressing every note; when no asset yields blocks the note is still
+/// the "transcripts unavailable" one.
+#[test]
+fn get_frame_reports_partial_transcripts_when_some_assets_fail() {
+    let Some(ffmpeg) = ffmpeg() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = scratch_dir("captions-partial");
+    let good_wav = dir.join("good-tone.wav");
+    let bad_wav = dir.join("fail-tone.wav");
+    make_tone_wav(&ffmpeg, &good_wav);
+    make_tone_wav(&ffmpeg, &bad_wav);
+    let model = dir.join("model.bin");
+    std::fs::write(&model, b"model").expect("model");
+    let script = fake_whisper_failing_on(&dir, "fail-tone");
+    let cache = dir.join("analysis-cache");
+    let settings = dir.join("settings.json");
+    std::fs::write(
+        &settings,
+        serde_json::to_string(&json!({
+            "analysis.whisperBin": script.display().to_string(),
+            "analysis.whisperModel": model.display().to_string(),
+            "analysis.whisperFlavor": "whisper-cpp",
+            "analysis.whisperLanguage": "en",
+            "analysis.cacheDir": cache.display().to_string(),
+        }))
+        .expect("settings JSON"),
+    )
+    .expect("write settings");
+
+    let mut stdio = Session::start(&settings);
+    let imported = stdio.call(
+        "import_media",
+        json!({"paths": [
+            good_wav.display().to_string(),
+            bad_wav.display().to_string(),
+        ]}),
+    );
+    let good_id = imported["imported"][0]["id"]
+        .as_str()
+        .expect("good asset id")
+        .to_owned();
+    let bad_id = imported["imported"][1]["id"]
+        .as_str()
+        .expect("bad asset id")
+        .to_owned();
+    stdio.call("set_sequence", json!({"width": 320, "height": 180}));
+    stdio.call(
+        "add_solid",
+        json!({"color": "#000000", "start": 0.0, "duration": 2.0}),
+    );
+    let good_added = stdio.call(
+        "add_clip",
+        json!({"asset_id": good_id, "track": "A1", "start": 0.0, "duration": 1.0}),
+    );
+    let good_clip = good_added["added"][0]["id"]
+        .as_str()
+        .expect("good audio clip id")
+        .to_owned();
+    let bad_added = stdio.call(
+        "add_clip",
+        json!({"asset_id": bad_id, "track": "A1", "start": 1.0, "duration": 1.0}),
+    );
+    let bad_clip = bad_added["added"][0]["id"]
+        .as_str()
+        .expect("bad audio clip id")
+        .to_owned();
+    stdio.call(
+        "set_captions",
+        json!({
+            "clip_ids": [good_clip, bad_clip],
+            "size": 90,
+            "outline": false,
+            "highlight": false,
+        }),
+    );
+
+    // Partial: the good asset's caption draws and the note names the failure.
+    let (frame, frame_text) = stdio.get_frame(0.3);
+    assert!(
+        bright_pixels(&frame) > 20,
+        "the good asset's captions still draw: {} pixels",
+        bright_pixels(&frame)
+    );
+    assert!(
+        frame_text.contains("partial transcripts (1 failed/unavailable:"),
+        "the partial note reports the missing transcript: {frame_text}"
+    );
+    assert!(
+        frame_text.contains("fail-tone"),
+        "the partial note names the failed asset: {frame_text}"
+    );
+    assert!(
+        !frame_text.contains("transcripts unavailable"),
+        "a frame with drawn captions is not labelled fully unavailable: {frame_text}"
+    );
+
+    // All failures (the good asset's file goes offline, so only the failing
+    // asset is captioned): no blocks, so the legacy unavailable note is used.
+    std::fs::remove_file(&good_wav).expect("remove good source");
+    let (empty, empty_text) = stdio.get_frame(0.3);
+    assert_eq!(
+        bright_pixels(&empty),
+        0,
+        "no transcript blocks means no caption pixels"
+    );
+    assert!(
+        empty_text.contains("transcripts unavailable"),
+        "with no blocks the note is still the unavailable one: {empty_text}"
+    );
+    assert!(
+        !empty_text.contains("partial transcripts"),
+        "a fully unavailable frame has no partial note: {empty_text}"
     );
 }

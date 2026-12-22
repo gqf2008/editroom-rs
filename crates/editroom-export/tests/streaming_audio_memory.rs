@@ -854,14 +854,16 @@ fn long_compressed_export_matches_the_legacy_whole_buffer_render() {
 }
 
 /// Issue 41 — the LRU eviction / restart measurement for sequential
-/// (compressed / voice-isolated) streams. 120 overlapping 20 s AAC clips
-/// hold 120 x 384,008 B = 43.9 MiB of windows (under the 48 MiB budget); 140
-/// clips hold 51.3 MiB, over the budget, so it evicts. Before
-/// the eviction kept the mixer's 1–2 frame overlap, every evicted stream
-/// restarted from its first frame on the next chunk (re-decoding up to
-/// `position` seconds per stream — O(duration²)); the per-clip cost of the
-/// 140-clip plan is compared with the 120-clip plan. Not in the default
-/// suite: it renders ~5200 clip-seconds.
+/// (compressed / voice-isolated) streams. Both plans evict: each sequential
+/// stream's counted window is a 48,001-frame cache (`Vec` capacity doubles
+/// once a stream holds two chunks' worth, ~768 KiB), so even the 120-clip
+/// plan (120 x ~768 KiB ≈ 92 MiB) is over the 48 MiB budget; the 140-clip
+/// plan is further over it. Before the eviction kept the mixer's 1–2 frame
+/// overlap, every evicted stream restarted from its first frame on the next
+/// chunk (re-decoding up to `position` seconds per stream — O(duration²));
+/// the per-clip cost of the 140-clip (over-budget) plan is compared with
+/// the 120-clip (near-budget) plan. Not in the default suite: it renders
+/// ~5200 clip-seconds.
 ///
 ///   cargo test -p editroom-export --test streaming_audio_memory -- --ignored \
 ///     --exact sequential_window_eviction_restart_cost_is_measured --nocapture
@@ -875,19 +877,19 @@ fn sequential_window_eviction_restart_cost_is_measured() {
         return;
     };
     let base = measure(
-        "audio-20s-aac-120clips-no-evict",
+        "audio-20s-aac-120clips-near-budget",
         &overlapping_plan(&aac, 120, 20.0),
         &dir,
     );
     let evicted = measure(
-        "audio-20s-aac-140clips-evicted",
+        "audio-20s-aac-140clips-over-budget",
         &overlapping_plan(&aac, 140, 20.0),
         &dir,
     );
     let per_clip_base_us = base.millis * 1000 / 120;
     let per_clip_evicted_us = evicted.millis * 1000 / 140;
     println!(
-        "MEM_EVICT_JSON {{\"seconds\":20,\"clips_no_evict\":120,\"clips_evicting\":140,\"millis_no_evict\":{},\"millis_evicting\":{},\"per_clip_no_evict_us\":{per_clip_base_us},\"per_clip_evicting_us\":{per_clip_evicted_us},\"ratio_evicting_over_no_evict\":{:.2},\"peak_no_evict_mib\":{:.1},\"peak_evicting_mib\":{:.1}}}",
+        "MEM_EVICT_JSON {{\"seconds\":20,\"clips_near_budget\":120,\"clips_over_budget\":140,\"millis_near_budget\":{},\"millis_over_budget\":{},\"per_clip_near_budget_us\":{per_clip_base_us},\"per_clip_over_budget_us\":{per_clip_evicted_us},\"ratio_over_budget_vs_near_budget\":{:.2},\"peak_near_budget_mib\":{:.1},\"peak_over_budget_mib\":{:.1}}}",
         base.millis,
         evicted.millis,
         per_clip_evicted_us as f64 / per_clip_base_us.max(1) as f64,

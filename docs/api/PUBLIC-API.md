@@ -112,6 +112,8 @@ pub enum Outcome<T>
 pub enum TaggerBackend
 pub enum TagKind
 pub fn aliases(name: &str) -> &'static [&'static str]
+pub fn caption_blocks_report_with(
+pub fn caption_blocks_report(project: &Project) -> CaptionBlocksReport
 pub fn caption_blocks_with(
 pub fn caption_blocks(project: &Project) -> (Vec<CaptionBlock>, Option<String>)
 pub fn caption_transcripts_with(
@@ -146,6 +148,8 @@ pub struct AnalysisConfig
 pub struct AssetFingerprint
 pub struct AssetTags
 pub struct CancelToken
+pub struct CaptionBlocksReport
+pub struct CaptionFailure
 pub struct ContactSheet
 pub struct ContactSheetOptions
 pub struct ExternalCmdTagger
@@ -1145,6 +1149,7 @@ pub const DUCK_RELEASE_SECS: f64
 pub const FLOOR_DB: f64
 pub const LIMITER_AHEAD: usize
 pub const LOUDNESS_RATE: u32
+pub const MAX_CLIP_READ_OVERLAP_FRAMES: usize
 pub const MAX_PCM_READ_FRAMES: usize
 pub const SAMPLE_RATE: u32
 pub const SCRUB_FADE_IN_FRAMES: u32
@@ -1612,6 +1617,7 @@ pub(crate) struct FileStamp
 pub(crate) struct FrameJob
 pub(crate) struct Pool
 pub(crate) struct PreviewCache
+pub(crate) struct PreviewProbeCache
 pub(crate) struct Tracked
 pub(crate) struct VisualJob
 pub(crate) struct Visuals
@@ -2757,6 +2763,7 @@ pub fn parse_text(value: Option<&Value>) -> TextSpec
 pub fn pix_fmt_has_alpha(pix_fmt: &str) -> bool
 pub fn probe_alpha(path: &Path, ffmpeg: &Path) -> Result<AlphaProbe>
 pub fn probe_source_color(path: &Path, ffmpeg: &Path) -> Result<SourceColor>
+pub fn probe_source_colors_with(
 pub fn probe_source_colors(spec: &mut RenderSpec, ffmpeg: &Path) -> Vec<String>
 pub fn reframe_centered(
 pub fn reframe(src: &Frame, spec: &ReframeSpec) -> Frame

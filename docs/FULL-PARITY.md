@@ -236,7 +236,7 @@
 - [x] **issue 5 ④ 时间线画布 spike**（同上）：`spikes/c-timeline` 500 片段 3+3 轨，live 上屏 frame p95 1.07/1.33 ms、60.0 fps（≤20 ms 达标）
 - [ ] **issue 5 ②** 音频延迟物理校准（issue 3 / §9 U2）仍待办（需物理设备/人工）
 - [x] 独立评审：四路均 ACCEPT / ACCEPT WITH CHANGES → 修复 → 复核 ACCEPT（spike5 评审发现并修正 seek/multi 后台解码线程污染 P1 与重测）；逐路合并 main 门禁 10/10（`35698f5` 1423 → `f304013` 1435 → `3e22fff` 1426 → `77a9538` 1452 passed / 0 failed / 10 ignored）
-- [ ] 残余（issue 44）：文本框无拖动自动滚动/双击选词；TabStrip 一帧滞后与每帧 shaping；顺序流 overlap 常量与 mixer 耦合测试；`no-evict` 标签名；PSNR identical 哨兵；1 h 整段一致性；硬解仅 macOS/单次非空载；Spike C 为合成画布；真窗口鼠标（ToDesk 限制，issue 32/38）；Linux/Windows 实机项
+- [ ] 残余（issue 44）：文本框无拖动自动滚动/双击选词；TabStrip 一帧滞后与每帧 shaping；1 h 整段一致性；硬解仅 macOS/单次非空载；Spike C 为合成画布；真窗口鼠标（ToDesk 限制，issue 32/38）；Linux/Windows 实机项；同步转写无调用级总超时（评估保留）。**已由 `team/core13` 处置**（待合并；证据 `docs/evidence/p2/core13/REPORT.md`）：顺序流 overlap 常量共享 + mixer 级 speed≠1/淘汰逐位一致测试、`no-evict` 标签更正、PSNR identical 如实报告、预览 source-colour 探测缓存、MCP `get_frame` partial 转写 note、app 4 s 片源范围合成导出测试、`pool_allocations.rs` 锁提示
 
 ## 19. Wave 11 — 解锁会话测量与 macOS 真窗口鼠标复验（2026-12-21）
 

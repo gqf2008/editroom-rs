@@ -12,6 +12,14 @@
 //! tests overlapping each other — polluted the count (issue 42). A mutex
 //! serialises the two tests here; nothing else runs in this process.
 //!
+//! IMPORTANT: any test added to this file that reads or asserts on
+//! `BIG_ALLOCATIONS` MUST take the same [`allocation_lock`] for its whole
+//! run — the counter is process-wide and `cargo test` runs the tests of this
+//! binary in parallel, so a third test without the lock would reintroduce
+//! the shared-count flake (issue 42). Tests that do not touch the counter
+//! must not run alongside the existing ones either; put them in another
+//! file.
+//!
 //! Run alone with `cargo test -p editroom-media --test pool_allocations`.
 //! Skips (with the reason printed) when there is no ffmpeg or no target
 //! directory to build the fixture under.
@@ -67,6 +75,11 @@ static ALLOCATOR: Counting = Counting;
 /// default `cargo test` runs the tests of a binary in parallel. A poisoned
 /// lock is taken through too, so one failing assertion does not cascade
 /// into the other test.
+///
+/// Every test in this file that touches `BIG_ALLOCATIONS` must hold this
+/// lock (see the module docs): a new test that forgot it would race the
+/// counter with whichever test holds the lock and make the counts flaky
+/// again (issue 42 / issue 44 item 7).
 fn allocation_lock() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))

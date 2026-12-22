@@ -272,7 +272,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "get_frame",
             "Get frame",
-            "A picture of the cut at a time (default: the playhead), 640 pixels on its longer side, composed with grades, transitions, titles, overlays and captions (from the transcript cache or a local whisper run; a hidden caption track draws none). Returns an image block (PNG) and a text note.",
+            "A picture of the cut at a time (default: the playhead), 640 pixels on its longer side, composed with grades, transitions, titles, overlays and captions (from the transcript cache or a local whisper run; a hidden caption track draws none). Returns an image block (PNG) and a text note; the note says when transcripts are unavailable or only partially available (some captioned assets failed).",
             json!({"time": num("Seconds (0 or more; default: the playhead).")}),
             &[],
             true,

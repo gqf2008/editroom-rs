@@ -55,8 +55,8 @@ pub use loudness::{
 };
 pub use meter::{MeterReading, MeterState, measure_levels};
 pub use mixer::{
-    ClipPcmSource, DUCK_LOOKAHEAD_FRAMES, MAX_PCM_READ_FRAMES, MixClip, MixTimeline, MixTrack,
-    StreamClip, StreamMixer, StreamTrack, mix,
+    ClipPcmSource, DUCK_LOOKAHEAD_FRAMES, MAX_CLIP_READ_OVERLAP_FRAMES, MAX_PCM_READ_FRAMES,
+    MixClip, MixTimeline, MixTrack, StreamClip, StreamMixer, StreamTrack, mix,
 };
 
 /// The sample rate the DSP assumes (the original mixes and measures at 48 kHz).

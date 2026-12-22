@@ -573,6 +573,21 @@ pub fn probe_source_color(path: &Path, ffmpeg: &Path) -> Result<SourceColor> {
 /// path that could not be probed, or an unsupported Log kind) — the caller
 /// can surface them alongside the compositor/provider notes.
 pub fn probe_source_colors(spec: &mut RenderSpec, ffmpeg: &Path) -> Vec<String> {
+    probe_source_colors_with(spec, |path| {
+        probe_source_color(path, ffmpeg).map_err(|e| e.to_string())
+    })
+}
+
+/// [`probe_source_colors`] with the per-path probe supplied by the caller:
+/// `probe` receives each distinct media path that needs a source colour and
+/// returns the colour or the failure text used in the note. The layers,
+/// notes and fallbacks are exactly those of [`probe_source_colors`]; a
+/// caller that rebuilds a spec for a new caption overlay can answer from
+/// cached results instead of running ffprobe again.
+pub fn probe_source_colors_with(
+    spec: &mut RenderSpec,
+    mut probe: impl FnMut(&Path) -> std::result::Result<SourceColor, String>,
+) -> Vec<String> {
     let mut notes = Vec::new();
     let mut cache: std::collections::HashMap<String, std::result::Result<SourceColor, String>> =
         std::collections::HashMap::new();
@@ -587,9 +602,7 @@ pub fn probe_source_colors(spec: &mut RenderSpec, ffmpeg: &Path) -> Vec<String> 
         }
         let result = cache
             .entry(path.clone())
-            .or_insert_with(|| {
-                probe_source_color(Path::new(path), ffmpeg).map_err(|e| e.to_string())
-            })
+            .or_insert_with(|| probe(Path::new(path)))
             .clone();
         match result {
             Ok(color) => {
