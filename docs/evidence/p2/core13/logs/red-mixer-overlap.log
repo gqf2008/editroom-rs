@@ -1,0 +1,21 @@
+   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/core13/crates/editroom-export)
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.62s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/core13-56205766/debug/build/editroom-export/3b6782c3770a7630/out/editroom_export-3b6782c3770a7630)
+
+running 1 test
+
+thread 'audio::tests::the_mixer_two_frame_overlap_survives_eviction_bit_exactly' (149911946) panicked at crates/editroom-export/src/audio.rs:2608:9:
+assertion `left == right` failed: an evicted stream restarted instead of serving the forward overlap
+  left: 9
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test audio::tests::the_mixer_two_frame_overlap_survives_eviction_bit_exactly ... FAILED
+
+failures:
+
+failures:
+    audio::tests::the_mixer_two_frame_overlap_survives_eviction_bit_exactly
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.48s
+
+error: test failed, to rerun pass `-p editroom-export --lib`
