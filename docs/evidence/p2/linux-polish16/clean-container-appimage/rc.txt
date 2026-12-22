@@ -1,0 +1,6 @@
+system-absence	0
+appimage-elf-magic	0
+appimage-direct-fuse	1
+appimage-extract-and-run-flag	0
+appimage-extract-and-run-env	0
+appimage-extract-inspect	0

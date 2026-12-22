@@ -10,7 +10,24 @@
 #   CARGO_JOBS     cargo parallelism (default 4)
 #   CARGO_TARGET_DIR  build/output root (default: $repo/target on Linux; on
 #                  macOS the external-disk target from scripts/lib/target-dir.sh)
-#   APPIMAGETOOL   path to appimagetool (default: `appimagetool` on PATH)
+#   APPIMAGETOOL   path to appimagetool (default: `appimagetool` on PATH).
+#                  Verified pinned aarch64 tool (AppImageKit `continuous` release
+#                  asset, 2023-03-08; the script never downloads it — see
+#                  docs/PLATFORM.md §3.2):
+#                    https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-aarch64.AppImage
+#                  6,115,712 bytes; sha256
+#                  a48972e5ae91c944c5a7c80214e7e0a42dd6aa3ae979d8756203512a74ff574d
+#                  (SHA-1 17d08c58364207033e1874ea9c0023041d720162 from the release
+#                  .zsync; reports "appimagetool, continuous build (commit
+#                  5735cc5), build <local dev build> built on 2023-03-08
+#                  22:51:59 UTC"). The last fixed tag (release 12, 2019) links
+#                  the unversioned libz.so in its runtime, so its AppImages do
+#                  not start on a stock Ubuntu without zlib1g-dev; `continuous`
+#                  links libz.so.1 instead (see REPORT.md).
+#   APPIMAGETOOL_SHA256  REQUIRED whenever APPIMAGETOOL is set or an
+#                  `appimagetool` is found on PATH: expected 64-hex SHA-256 of
+#                  the APPIMAGETOOL file. The tool is never run unverified; a
+#                  missing/malformed/mismatching value fails closed.
 #   REQUIRE_APPIMAGE=1  fail if appimagetool is absent (default: produce the
 #                  AppDir + tar.gz and print how to make the AppImage)
 #   FFMPEG_CLI_PREFIX  FFmpeg prefix whose bin/ffmpeg + bin/ffprobe are bundled
@@ -39,7 +56,8 @@
 #                                              usr/share/icons/hicolor/256x256/apps/,
 #                                              usr/share/licenses/editroom/
 #   Editroom-<version>-linux-<arch>.tar.gz     the AppDir archived
-#   Editroom-<version>-<arch>.AppImage         when appimagetool runs
+#   Editroom-<version>-<arch>.AppImage         when appimagetool runs (validated
+#                                              ELF + recorded size/sha256)
 #   ldd-<arch>.txt                         source ldd for app/CLI/bundled libs
 #   ldd-bundled-<arch>.txt                  packaged resolution records
 #   bundled-libraries-<arch>.txt            bundled soname -> source manifest
@@ -62,10 +80,14 @@
 #   missing or --enable-gpl/--enable-nonfree configurations fail the package.
 # - License payload under usr/share/licenses/editroom/: Editroom MIT LICENSE and
 #   AppIcon license, FFmpeg COPYING.LGPLv2.1/LICENSE/source offer, OpenH264
-#   copyright/source offer, and a generated THIRD-PARTY-NOTICES inventory.
-#   Missing/empty files or an unmapped bundled-library license fail closed
-#   before tar. This is a packaging inventory, not a substitute for legal
-#   review of upstream copyright notices.
+#   copyright/source offer, a generated THIRD-PARTY-NOTICES inventory, and
+#   third-party/<pkg>/copyright full texts for every bundled library (host
+#   package resolved with `dpkg -S` + `dpkg-query -W`; FFmpeg libraries come
+#   from the pinned LGPL source build and point at the FFmpeg texts) with a
+#   third-party/INDEX.txt mapping soname -> package/version/file. Missing/empty
+#   files, an unmapped bundled-library license or a bundled library without a
+#   readable copyright file fail closed before tar. This is a packaging
+#   inventory, not a substitute for legal review of upstream copyright notices.
 # - The packaged editroom-app copy is stripped with `strip --strip-debug`
 #   (the release build in the target keeps debuginfo). patchelf rewrites the
 #   packaged CLI RUNPATH to $ORIGIN/../lib and every bundled library's RUNPATH
@@ -589,8 +611,118 @@ third_party_license() { # third_party_license <soname>
   printf '%s\n' '' \
     'This inventory records the declared licenses of the bundled libraries;' \
     'upstream copyright notices and license texts remain applicable. FFmpeg' \
-    'and OpenH264 full texts and source offers are included in this directory.'
+    'and OpenH264 full texts and source offers are included in this directory.' \
+    'Full per-package copyright texts are in third-party/ (see third-party/INDEX.txt).'
 } > "$license_dir/THIRD-PARTY-NOTICES.txt"
+
+# Full third-party copyright texts: every bundled library must resolve to the
+# Ubuntu binary package that shipped it (`dpkg -S`), and that package's
+# /usr/share/doc/<pkg>/copyright is copied verbatim. FFmpeg runtime libraries
+# bundled from the pinned LGPL prefix are covered by the FFmpeg license texts
+# above. A library that cannot be mapped to a readable copyright file fails
+# closed before tar.
+third_party_dir="$license_dir/third-party"
+rm -rf "$third_party_dir"
+mkdir -p "$third_party_dir"
+third_party_index="$third_party_dir/INDEX.txt"
+if ! command -v dpkg > /dev/null 2>&1 || ! command -v dpkg-query > /dev/null 2>&1; then
+  echo "package-linux: FAILED: dpkg/dpkg-query are required to resolve bundled libraries to package copyright files" >&2
+  exit 1
+fi
+ffmpeg_index_version="$(printf '%s\n' "$cli_version_line" | sed -n 's/^ffmpeg version \([^ ][^ ]*\).*/\1/p')"
+if [ -z "$ffmpeg_index_version" ]; then
+  echo "package-linux: FAILED: cannot parse the bundled FFmpeg version from: $cli_version_line" >&2
+  exit 1
+fi
+
+file_sha256() { # file_sha256 <file>
+  if command -v sha256sum > /dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    shasum -a 256 "$1" | awk '{print $1}'
+  fi
+}
+
+{
+  printf '%s\n' \
+    "# Third-party bundled-library license index for Editroom $version ($arch)" \
+    "# Generated by scripts/package-linux.sh; one tab-separated row per bundled usr/lib library." \
+    "# COPYRIGHT FILE(S) are relative to usr/share/licenses/editroom/; see also THIRD-PARTY-NOTICES.txt." \
+    "# FFmpeg rows: built from the pinned LGPL source (FFmpeg-SOURCE-OFFER.txt); see FFmpeg-LICENSE and FFmpeg-COPYING.LGPLv2.1." \
+    "# SONAME	PACKAGE	VERSION	COPYRIGHT FILE(S)	BUNDLED SOURCE"
+  while IFS=$'\t' read -r lib_name lib_source _label; do
+    [ -n "$lib_name" ] || continue
+    case "$lib_source" in
+      "$ffmpeg_bundle_prefix"/lib/*)
+        if is_ffmpeg_runtime_library "$lib_name"; then
+          printf '%s\t%s\t%s\t%s\t%s\n' "$lib_name" 'FFmpeg (editroom LGPL build)' "$ffmpeg_index_version" \
+            'FFmpeg-LICENSE; FFmpeg-COPYING.LGPLv2.1; FFmpeg-SOURCE-OFFER.txt' "$lib_source"
+          continue
+        fi
+        ;;
+    esac
+    real_source="$(readlink -f "$lib_source" 2>/dev/null || printf '%s' "$lib_source")"
+    if [ ! -e "$real_source" ]; then
+      echo "package-linux: FAILED: bundled library source is missing: $lib_source ($lib_name)" >&2
+      exit 1
+    fi
+    owner_pkg=""
+    owner_count=0
+    while IFS= read -r candidate; do
+      [ -n "$candidate" ] || continue
+      # dpkg -S can also print diversion/local lines; keep only real packages.
+      if dpkg-query -W -f='${Package}' "$candidate" > /dev/null 2>&1; then
+        owner_count=$((owner_count + 1))
+        owner_pkg="$candidate"
+      fi
+    done <<EOF_DPKG
+$(dpkg -S "$real_source" 2>/dev/null | cut -d: -f1 | LC_ALL=C sort -u)
+EOF_DPKG
+    if [ "$owner_count" -ne 1 ]; then
+      echo "package-linux: FAILED: expected exactly one dpkg package for bundled $lib_name ($real_source), found $owner_count (last: $owner_pkg)" >&2
+      dpkg -S "$real_source" >&2 || true
+      exit 1
+    fi
+    pkg_version="$(dpkg-query -W -f='${Version}' "$owner_pkg" 2>/dev/null)"
+    if [ -z "$pkg_version" ]; then
+      echo "package-linux: FAILED: cannot read dpkg version for $owner_pkg ($lib_name)" >&2
+      exit 1
+    fi
+    pkg_source="$(dpkg-query -W -f='${source:Package} ${source:Version}' "$owner_pkg" 2>/dev/null || true)"
+    doc_dir="/usr/share/doc/$owner_pkg"
+    pkg_dest_dir="$third_party_dir/$owner_pkg"
+    mkdir -p "$pkg_dest_dir" || exit 1
+    copied=0
+    for candidate in "$doc_dir/copyright" "$doc_dir/LICENSE" "$doc_dir/LICENSE.txt" "$doc_dir/LICENSE.md"; do
+      if [ -s "$candidate" ]; then
+        cp "$candidate" "$pkg_dest_dir/copyright" || exit 1
+        copied=1
+        break
+      fi
+    done
+    if [ "$copied" -ne 1 ] && [ -s "$doc_dir/copyright.gz" ]; then
+      gzip -dc "$doc_dir/copyright.gz" > "$pkg_dest_dir/copyright" || exit 1
+      copied=1
+    fi
+    if [ "$copied" -ne 1 ] || [ ! -s "$pkg_dest_dir/copyright" ]; then
+      echo "package-linux: FAILED: no copyright/changelog license file for bundled $lib_name -> package $owner_pkg (looked in $doc_dir)" >&2
+      exit 1
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "$lib_name" "$owner_pkg" "$pkg_version" \
+      "third-party/$owner_pkg/copyright" \
+      "$real_source (source package: ${pkg_source:-unknown}; copyright sha256: $(file_sha256 "$pkg_dest_dir/copyright"))"
+  done < "$bundle_manifest"
+} > "$third_party_index"
+if [ ! -s "$third_party_index" ]; then
+  echo "package-linux: FAILED: third-party license index is empty: $third_party_index" >&2
+  exit 1
+fi
+third_party_packages="$(find "$third_party_dir" -mindepth 2 -maxdepth 2 -type f -name copyright | wc -l | tr -d ' ')"
+if [ "$third_party_packages" -lt 1 ]; then
+  echo "package-linux: FAILED: no third-party copyright files were collected in $third_party_dir" >&2
+  exit 1
+fi
+echo "package-linux: collected $third_party_packages third-party copyright files (index: third-party/INDEX.txt)"
 
 required_license_files=(
   Editroom-LICENSE
@@ -601,6 +733,7 @@ required_license_files=(
   OpenH264-COPYING
   OpenH264-SOURCE-OFFER.txt
   THIRD-PARTY-NOTICES.txt
+  third-party/INDEX.txt
 )
 for required_license in "${required_license_files[@]}"; do
   if [ ! -s "$license_dir/$required_license" ]; then
@@ -654,19 +787,99 @@ if [ -z "$tool" ] && command -v appimagetool > /dev/null 2>&1; then
   tool="$(command -v appimagetool)"
 fi
 if [ -n "$tool" ]; then
+  if [ ! -x "$tool" ]; then
+    echo "package-linux: FAILED: appimagetool is not executable: $tool" >&2
+    exit 1
+  fi
+  if [ -z "${APPIMAGETOOL_SHA256:-}" ]; then
+    echo "package-linux: FAILED: APPIMAGETOOL_SHA256 is required to run appimagetool ($tool); refusing to run an unverified tool" >&2
+    exit 1
+  fi
+  expected_tool_sha256="$(printf '%s' "$APPIMAGETOOL_SHA256" | tr 'A-F' 'a-f')"
+  case "$expected_tool_sha256" in
+    ''|*[!0-9a-f]*)
+      echo "package-linux: FAILED: APPIMAGETOOL_SHA256 is not a hex SHA-256: $APPIMAGETOOL_SHA256" >&2
+      exit 1
+      ;;
+  esac
+  if [ "${#expected_tool_sha256}" -ne 64 ]; then
+    echo "package-linux: FAILED: APPIMAGETOOL_SHA256 must be 64 hex characters (got ${#expected_tool_sha256}): $APPIMAGETOOL_SHA256" >&2
+    exit 1
+  fi
+  tool_sha256="$(file_sha256 "$tool" 2>/dev/null || true)"
+  case "$tool_sha256" in
+    ''|*[!0-9a-f]*)
+      echo "package-linux: FAILED: cannot hash appimagetool: $tool" >&2
+      exit 1
+      ;;
+  esac
+  echo "package-linux: appimagetool $tool (sha256 $tool_sha256)"
+  if [ "$tool_sha256" != "$expected_tool_sha256" ]; then
+    echo "package-linux: FAILED: appimagetool sha256 mismatch: expected $expected_tool_sha256, got $tool_sha256" >&2
+    exit 1
+  fi
   appimage="$dist/Editroom-$version-$arch.AppImage"
   rm -f "$appimage"
   ARCH="$arch" "$tool" "$appdir" "$appimage"
   status=$?
   if [ "$status" -ne 0 ]; then
-    echo "package-linux: appimagetool failed (exit $status)"
+    rm -f "$appimage"
+    echo "package-linux: FAILED: appimagetool exited $status; removed any partial AppImage" >&2
     exit "$status"
   fi
-  echo "package-linux: AppImage $appimage ($(stat -c %s "$appimage" 2>/dev/null || stat -f %z "$appimage") bytes)"
+  if [ ! -s "$appimage" ]; then
+    rm -f "$appimage"
+    echo "package-linux: FAILED: appimagetool produced no output at $appimage" >&2
+    exit 1
+  fi
+  appimage_magic="$(od -An -tx1 -N4 "$appimage" 2>/dev/null | tr -d ' \n')"
+  if [ "$appimage_magic" != "7f454c46" ]; then
+    rm -f "$appimage"
+    echo "package-linux: FAILED: AppImage is not an ELF file (magic: ${appimage_magic:-none})" >&2
+    exit 1
+  fi
+  appimage_size="$(stat -c %s "$appimage" 2>/dev/null || stat -f %z "$appimage" 2>/dev/null || true)"
+  case "$appimage_size" in
+    ''|*[!0-9]*)
+      rm -f "$appimage"
+      echo "package-linux: FAILED: cannot read a numeric AppImage size (${appimage_size:-none})" >&2
+      exit 1
+      ;;
+  esac
+  appdir_kb="$(du -sk "$appdir" 2>/dev/null | awk '{print $1}')"
+  case "$appdir_kb" in
+    ''|*[!0-9]*)
+      rm -f "$appimage"
+      echo "package-linux: FAILED: cannot measure the AppDir size (${appdir_kb:-none})" >&2
+      exit 1
+      ;;
+  esac
+  appdir_bytes=$((appdir_kb * 1024))
+  if [ "$appimage_size" -lt 1048576 ] || [ "$appimage_size" -gt $((appdir_bytes * 2)) ]; then
+    rm -f "$appimage"
+    echo "package-linux: FAILED: AppImage size $appimage_size bytes is not plausible for an AppDir of $appdir_bytes bytes" >&2
+    exit 1
+  fi
+  appimage_sha256="$(file_sha256 "$appimage" 2>/dev/null || true)"
+  case "$appimage_sha256" in
+    ''|*[!0-9a-f]*)
+      rm -f "$appimage"
+      echo "package-linux: FAILED: cannot hash the AppImage: $appimage" >&2
+      exit 1
+      ;;
+  esac
+  if [ "${#appimage_sha256}" -ne 64 ]; then
+    rm -f "$appimage"
+    echo "package-linux: FAILED: AppImage sha256 is not 64 hex characters (${#appimage_sha256}): $appimage" >&2
+    exit 1
+  fi
+  echo "package-linux: AppImage $appimage ($appimage_size bytes, sha256 $appimage_sha256, ELF ok)"
 else
   echo "package-linux: appimagetool not found; AppDir and tar.gz are ready."
-  echo "  To build the AppImage, get appimagetool for $arch from the AppImageKit releases"
-  echo "  and run: ARCH=$arch appimagetool \"$appdir\" \"$dist/Editroom-$version-$arch.AppImage\""
+  echo "  Verified pinned aarch64 tool (AppImageKit continuous release asset, 2023-03-08):"
+  echo "  https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-aarch64.AppImage"
+  echo "  Check its SHA-256 (see docs/PLATFORM.md §3.2), then run:"
+  echo "  APPIMAGETOOL=/path/to/appimagetool-aarch64.AppImage APPIMAGETOOL_SHA256=<sha> ARCH=$arch scripts/package-linux.sh"
   if [ "${REQUIRE_APPIMAGE:-0}" = "1" ]; then
     echo "package-linux: REQUIRE_APPIMAGE=1 but appimagetool is missing"
     exit 1
@@ -749,6 +962,42 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
       verify_fail=1
     fi
   done
+
+  # 6a-licenses. The per-package third-party copyright directory and its
+  # INDEX.txt must exist, cover every bundled usr/lib soname, and point at
+  # non-empty files inside the AppDir.
+  verify_licenses="$appdir/usr/share/licenses/editroom"
+  verify_tp_index="$verify_licenses/third-party/INDEX.txt"
+  if [ ! -s "$verify_tp_index" ]; then
+    echo "package-linux: verify FAILED: missing third-party license index: usr/share/licenses/editroom/third-party/INDEX.txt" >&2
+    verify_fail=1
+  else
+    indexed_names="$(grep -v '^#' "$verify_tp_index" | cut -f1 | LC_ALL=C sort)"
+    expected_names="$(cut -f1 "$bundle_manifest" | LC_ALL=C sort)"
+    if [ "$indexed_names" != "$expected_names" ]; then
+      echo "package-linux: verify FAILED: third-party/INDEX.txt does not cover exactly the bundled libraries" >&2
+      verify_fail=1
+    fi
+    while IFS=$'\t' read -r idx_soname _ _ idx_files _; do
+      case "$idx_soname" in ''|'#'*) continue ;; esac
+      [ -n "$idx_files" ] || { echo "package-linux: verify FAILED: INDEX row without files: $idx_soname" >&2; verify_fail=1; continue; }
+      IFS=';' read -ra idx_file_list <<< "$idx_files"
+      for idx_file in "${idx_file_list[@]}"; do
+        idx_file="$(printf '%s' "$idx_file" | sed 's/^ *//; s/ *$//')"
+        [ -n "$idx_file" ] || continue
+        if [ ! -s "$verify_licenses/$idx_file" ]; then
+          echo "package-linux: verify FAILED: INDEX $idx_soname references missing/empty $idx_file" >&2
+          verify_fail=1
+        fi
+      done
+    done < "$verify_tp_index"
+    if [ ! -d "$verify_licenses/third-party" ]; then
+      echo "package-linux: verify FAILED: third-party license directory is missing" >&2
+      verify_fail=1
+    else
+      echo "package-linux: verify: third-party/INDEX.txt covers $(printf '%s\n' "$expected_names" | grep -c .) bundled libraries; copyright files present"
+    fi
+  fi
 
   # 6b. Headless export through AppRun (no display needed).
   verify_ffmpeg="$(command -v ffmpeg || true)"

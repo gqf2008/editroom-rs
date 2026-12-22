@@ -1,0 +1,4 @@
+bash -n docs/evidence/p2/linux-polish16/verify-appimage-clean.sh rc=0
+bash -n docs/evidence/p2/linux-polish16/verify-clean-container.sh rc=0
+bash -n docs/evidence/p2/linux-polish16/review-fixes/run-fake-tool-tests.sh rc=0
+run-fake-tool-tests bash -n rc=0

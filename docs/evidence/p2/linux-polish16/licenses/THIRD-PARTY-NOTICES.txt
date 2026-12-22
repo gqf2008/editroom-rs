@@ -1,0 +1,37 @@
+Third-party shared-library notices
+==================================
+
+Bundled shared libraries (generated from bundled-libraries-aarch64.txt):
+
+The package also contains the FFmpeg ffmpeg/ffprobe CLI under LGPL-2.1-or-later;
+see FFmpeg-LICENSE, FFmpeg-COPYING.LGPLv2.1 and FFmpeg-SOURCE-OFFER.txt.
+
+SONAME                       LICENSE
+libxcb.so.1                  MIT
+libfreetype.so.6             FreeType License (FTL) or GPL-2.0-or-later
+libxkbcommon.so.0            MIT
+libxkbcommon-x11.so.0        MIT
+libasound.so.2               LGPL-2.1-or-later
+libavutil.so.60              LGPL-2.1-or-later (FFmpeg)
+libavformat.so.62            LGPL-2.1-or-later (FFmpeg)
+libswscale.so.9              LGPL-2.1-or-later (FFmpeg)
+libswresample.so.6           LGPL-2.1-or-later (FFmpeg)
+libavcodec.so.62             LGPL-2.1-or-later (FFmpeg)
+libXau.so.6                  MIT
+libXdmcp.so.6                MIT
+libz.so.1                    Zlib
+libbz2.so.1.0                bzip2-1.0.6
+libpng16.so.16               libpng-2.0
+libbrotlidec.so.1            MIT
+libxcb-xkb.so.1              MIT
+libbsd.so.0                  BSD-3-Clause
+libbrotlicommon.so.1         MIT
+libmd.so.0                   BSD-3-Clause / BSD-2-Clause / ISC / Public Domain
+libavdevice.so.62            LGPL-2.1-or-later (FFmpeg)
+libavfilter.so.11            LGPL-2.1-or-later (FFmpeg)
+libopenh264.so.7             BSD-2-Clause
+
+This inventory records the declared licenses of the bundled libraries;
+upstream copyright notices and license texts remain applicable. FFmpeg
+and OpenH264 full texts and source offers are included in this directory.
+Full per-package copyright texts are in third-party/ (see third-party/INDEX.txt).

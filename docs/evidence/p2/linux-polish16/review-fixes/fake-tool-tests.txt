@@ -1,0 +1,11 @@
+T01-require-sha	rc=1 (expect 1)	pattern=yes	target_absent=ok	PASS
+T02-sha-mismatch	rc=1 (expect 1)	pattern=yes	target_absent=ok	PASS
+T03-sha-malformed	rc=1 (expect 1)	pattern=yes	target_absent=ok	PASS
+T04-sha-short	rc=1 (expect 1)	pattern=yes	target_absent=ok	PASS
+T05-not-executable	rc=1 (expect 1)	pattern=yes	target_absent=ok	PASS
+T06-non-elf	rc=1 (expect 1)	pattern=yes	target_absent=ok	PASS
+T07-small	rc=1 (expect 1)	pattern=yes	target_absent=ok	PASS
+T08-tool-fails	rc=3 (expect 3)	pattern=yes	target_absent=ok	PASS
+T09-no-output	rc=1 (expect 1)	pattern=yes	target_absent=ok	PASS
+T10-empty-size	rc=1 (expect 1)	pattern=yes	target_absent=ok	PASS
+T11-empty-sha	rc=1 (expect 1)	pattern=yes	target_absent=ok	PASS

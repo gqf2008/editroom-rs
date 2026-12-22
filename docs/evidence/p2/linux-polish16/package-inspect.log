@@ -1,0 +1,113 @@
+== package inspection (host, final artifacts) ==
+date: 2026-12-22T21:44:30+0800
+date: 2026-12-22T21:44:30+0800
+
+== artifacts ==
+-rwxr-xr-x  1 sqb  staff  34775424 12月 22 21:43 /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppImage
+-rw-r--r--  1 sqb  staff  34293163 12月 22 21:43 /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz
+tar.gz size: 34293163 bytes
+tar.gz sha256: a6f10bd0e524614c0c66b42d3e6b3afd9bb9041051440933bc16f2be6b97acac
+AppImage size: 34775424 bytes
+AppImage sha256: c7d9ce0cfa7d8003a73e656afcfc6f19810536fbdec1d45ad24898c14a1fa0ee
+AppImage ELF magic:  7f 45 4c 46 
+AppDir size: 88M
+AppDir usr/lib regular libraries: 23
+AppDir usr/lib entries (all): 23
+manifest rows: 23
+tar entries: 81
+tar license entries: 42
+
+== third-party license payload ==
+usr/share/licenses/editroom/AppIcon-LICENSE.txt	1076	dd4ed477fc9654db5aca736b822c1a61ae75c325b38742905d010d070b2f9a19
+usr/share/licenses/editroom/Editroom-LICENSE	1081	e9db8324d83ff42210e55ff0dc65c99caac5e12b6af5037b5621520c562df818
+usr/share/licenses/editroom/FFmpeg-COPYING.LGPLv2.1	26517	246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30
+usr/share/licenses/editroom/FFmpeg-LICENSE	4346	2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af
+usr/share/licenses/editroom/FFmpeg-SOURCE-OFFER.txt	1823	2269c1baade757fda8c3ba967ee09a6179b17d07e7a75f170f80f1a440a31126
+usr/share/licenses/editroom/OpenH264-COPYING	4642	54b4ceed35c5586dd8d80adf424f59ff5d624f1c60ef2c8915eadab0f550ad80
+usr/share/licenses/editroom/OpenH264-SOURCE-OFFER.txt	693	c494c1a4e19fbbde98c2a6d4888127b7a97f995b68cfa020d9953a29acb25f1d
+usr/share/licenses/editroom/THIRD-PARTY-NOTICES.txt	1689	bc65d9e5b744fbc2d4473464c95b4364c1bb8da3565bc831db5263d79441ac5c
+usr/share/licenses/editroom/third-party/INDEX.txt	5535	b20b8e38f3b65d874031216000a72825dfdcf9537199b13e4683a2e374d07434
+usr/share/licenses/editroom/third-party/libasound2t64/copyright	1591	9b356b4fae53b5d5e7668e048f085d68a5039de7b6afbf465f50e81513334062
+usr/share/licenses/editroom/third-party/libbrotli1/copyright	1354	24a64e5bb83d0960d1835696a1e23c0896ad6055b0ca47c66ab0eb9a766324b1
+usr/share/licenses/editroom/third-party/libbsd0/copyright	22396	978426553ab7b9cfb4503d98e578a77b8c3142c099100aa9791fd21be5a95f97
+usr/share/licenses/editroom/third-party/libbz2-1.0/copyright	2228	832ed535ff3c3d025a8d2348eb1b697b89addcf2eaadbc17650262040b9145e2
+usr/share/licenses/editroom/third-party/libfreetype6/copyright	31209	ce6d766883ea111e7f47acc09e9d49be8827daa6a03f2c2707243a425d41f0e9
+usr/share/licenses/editroom/third-party/libmd0/copyright	8018	4365ef6255ad553fce69dd4bc0e093472c5d0e41b8ea493a545cc926ce171aa6
+usr/share/licenses/editroom/third-party/libopenh264-7/copyright	4642	54b4ceed35c5586dd8d80adf424f59ff5d624f1c60ef2c8915eadab0f550ad80
+usr/share/licenses/editroom/third-party/libpng16-16t64/copyright	13051	4620d402b97601a910946acccbbe2e15bdffac11615bf9046520990d3b00f2b9
+usr/share/licenses/editroom/third-party/libxau6/copyright	1224	118dd263a7b91c8f21c489f949bf13281dff9e766deea92b829dac4dce66601a
+usr/share/licenses/editroom/third-party/libxcb-xkb1/copyright	1781	4f7cb9db6bf6542f5417e3d674c780d3a5fd12291a54d63054fb576ee0cfae80
+usr/share/licenses/editroom/third-party/libxcb1/copyright	1781	4f7cb9db6bf6542f5417e3d674c780d3a5fd12291a54d63054fb576ee0cfae80
+usr/share/licenses/editroom/third-party/libxdmcp6/copyright	1265	1bcbb50f8603fe8b86d330bfa460b772ea04fbd3c70e4499f0768b5340b9fd6e
+usr/share/licenses/editroom/third-party/libxkbcommon-x11-0/copyright	3566	5eeaeb1b6e029a0274e1573765bb0bae2926ef96a3679203faa4fd00fdaeaa88
+usr/share/licenses/editroom/third-party/libxkbcommon0/copyright	3566	5eeaeb1b6e029a0274e1573765bb0bae2926ef96a3679203faa4fd00fdaeaa88
+usr/share/licenses/editroom/third-party/zlib1g/copyright	2927	9e5b96d63773a5d177ba264254390f792be07e41748ebd94730981c6cac31cc6
+
+== INDEX rows ==
+rows: 23
+packages: 15
+FFmpeg rows: 7
+
+== verify excerpts ==
+package-linux: verify: ldd editroom-app -> no missing libraries; all non-base libraries are in usr/lib
+package-linux: verify: ldd ffmpeg -> no missing libraries; all non-base libraries are in usr/lib
+package-linux: verify: ldd ffprobe -> no missing libraries; all non-base libraries are in usr/lib
+package-linux: verify: direct ldd ffmpeg -> self-contained without LD_LIBRARY_PATH
+package-linux: verify: direct ldd ffprobe -> self-contained without LD_LIBRARY_PATH
+package-linux: verify: third-party/INDEX.txt covers 23 bundled libraries; copyright files present
+package-linux: verify: AppRun headless export exit 0 (log /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/verify/export.log)
+package-linux: verify: exported video stream h264,320,180 (65197 bytes, ffprobe /usr/bin/ffprobe)
+package-linux: verify: packaged window opened and painted under Xvfb (X root grab YMAX=227)
+
+== appimagetool lines ==
+package-linux: stripped editroom-app copy: bytes 314366152 -> 54743192; sha256 c5b9adf7bf5defe1a718abddf039ff26c7fa6b0a76b9f26d154210a3b4f27216 -> 35bf33b0f29089996a16ec139feda8f849ab5348ee3f5a54131b97217c2c56ae
+package-linux: collected 15 third-party copyright files (index: third-party/INDEX.txt)
+package-linux: licenses verified (9 files in usr/share/licenses/editroom)
+package-linux: tar    /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz (34293163 bytes)
+package-linux: appimagetool /Volumes/DataExt/tmp/editroom-release-linux15/appimagetool/appimagetool-aarch64-continuous.AppImage (sha256 a48972e5ae91c944c5a7c80214e7e0a42dd6aa3ae979d8756203512a74ff574d)
+package-linux: AppImage /Volumes/DataExt/tmp/editroom-release-linux15/vm/target/dist/Editroom-0.1.0-aarch64.AppImage (34775424 bytes, sha256 c7d9ce0cfa7d8003a73e656afcfc6f19810536fbdec1d45ad24898c14a1fa0ee, ELF ok)
+
+== clean-container AppImage run ==
+system-absence	0
+appimage-elf-magic	0
+appimage-direct-fuse	1
+appimage-extract-and-run-flag	0
+appimage-extract-and-run-env	0
+appimage-extract-inspect	0
+--- appimage-extract-inspect stdout ---
+INDEX_OK
+third-party copyright files: 15
+indexed libraries: 23
+REQUIRED_LICENSE_FILES_OK
+extracted AppRun export rc=0 stdout_bytes=0
+--- appimage-extract-and-run-flag stdout bytes: 0
+--- appimage-extract-and-run-env stdout bytes: 0
+--- direct-fuse stderr ---
+dlopen(): error loading libfuse.so.2
+
+AppImages require FUSE to run. 
+You might still be able to extract the contents of this AppImage 
+if you run it with the --appimage-extract option. 
+See https://github.com/AppImage/AppImageKit/wiki/FUSE 
+for more information
+--- probe-flag.txt ---
+codec_name=h264
+width=320
+height=180
+duration=2.000000
+duration=2.000000
+size=65197
+--- probe-env.txt ---
+codec_name=h264
+width=320
+height=180
+duration=2.000000
+duration=2.000000
+size=65197
+--- probe-extracted.txt ---
+codec_name=h264
+width=320
+height=180
+duration=2.000000
+duration=2.000000
+size=65197

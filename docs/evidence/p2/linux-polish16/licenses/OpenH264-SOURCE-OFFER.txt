@@ -1,0 +1,15 @@
+OpenH264 corresponding-source information
+==========================================
+
+This package bundles libopenh264.so.7 (BSD-2-Clause; see OpenH264-COPYING).
+The installed Ubuntu binary package originates from:
+
+  Source package: openh264
+  Package version: 2.4.1+dfsg-1
+  Ubuntu source page: https://launchpad.net/ubuntu/+source/openh264/2.4.1+dfsg-1
+  Ubuntu archive pool: http://archive.ubuntu.com/ubuntu/pool/universe/o/openh264/
+  Upstream repository: https://github.com/cisco/openh264
+  Upstream release: https://github.com/cisco/openh264/releases/tag/v2.4.1
+
+OpenH264-COPYING retains the Ubuntu copyright file with the BSD-2-Clause
+license text and the other upstream file notices.
