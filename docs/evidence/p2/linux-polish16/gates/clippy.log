@@ -1,16 +1,1 @@
-    Checking editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-media)
-    Checking editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-project)
-    Checking editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-audio)
-    Checking editroom-settings v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-settings)
-   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-app)
-    Checking editroom-platform v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-platform)
-    Checking editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/spikes/a-video-to-gpui)
-    Checking editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/spikes/b-audio-sync)
-    Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-export)
-    Checking editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-render)
-    Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-analysis)
-    Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-editor)
-    Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-magic)
-    Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-mcp)
-    Checking editroom-spike-c-timeline v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/spikes/c-timeline)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 9.02s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.79s

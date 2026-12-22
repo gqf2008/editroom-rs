@@ -128,8 +128,9 @@
   `CARGO_JOBS=3 scripts/smoke.sh`；临时 `.media` 符号链接用完删除。日志 `gates/`。
 - 结果：`gates/summary.txt` **10/10 exit 0 · GATES GREEN**（build 0、test 0、clippy 0、fmt 0、build-evidence 0、
   clippy-evidence 0、api-snapshot 0、dup-ledger 0、dup-selftest 0、smoke 0）；`gates/test.log` **78 suites / 1493 passed /
-  0 failed**；`gates/smoke.log` `SMOKE OK: window rendered a non-blank frame`；逐项日志 `gates/*.log`。干净树复跑记录见
-  `gates/summary.txt` 头部（HEAD 与 uncommitted 数；`scripts/package-linux.sh` 只改脚本，`bash -n` 通过）。
+  0 failed**；`gates/smoke.log` `SMOKE OK: window rendered a non-blank frame`；逐项日志 `gates/*.log`。干净树复跑：HEAD `375bf2e`、uncommitted files 0、10/10 exit 0、GATES GREEN（build 0s / test 76s / clippy 1s / fmt 1s /
+  build-evidence 0s / clippy-evidence 1s / api-snapshot 0s / dup-ledger 0s / dup-selftest 1s / smoke 4s）；
+  `scripts/package-linux.sh` 只改脚本，`bash -n` 通过；临时 `.media` 符号链接已删除。
 
 ## 6. 未验证 / 风险
 

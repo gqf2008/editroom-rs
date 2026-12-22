@@ -1,16 +1,1 @@
-   Compiling editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-project)
-   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-media)
-   Compiling editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-audio)
-   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-export)
-   Compiling editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-render)
-   Compiling editroom-settings v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-settings)
-   Compiling editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-analysis)
-   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-editor)
-   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-magic)
-   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-app)
-   Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-mcp)
-   Compiling editroom-platform v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/crates/editroom-platform)
-   Compiling editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/spikes/a-video-to-gpui)
-   Compiling editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/spikes/b-audio-sync)
-   Compiling editroom-spike-c-timeline v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/linux-polish16/spikes/c-timeline)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 57.48s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.23s
