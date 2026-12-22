@@ -161,12 +161,9 @@ fn shutdown_backend(cx: &mut App) {
     }
 }
 
-/// Leaves the application: prints the `--stats` line when asked, shuts the
-/// backend's workers down and quits through the platform's standard routine
+/// Prints the `--stats` line when asked and shuts the backend's workers down
 /// (the `on_app_quit` observer also shuts the backend down; idempotent).
-/// Called from the Workspace once the unsaved-changes flow allowed the exit
-/// (Quit menu / ⌘Q / Discard).
-pub(crate) fn quit_app(cx: &mut App) {
+fn print_stats_and_shutdown(cx: &mut App) {
     if let Some(shell) = cx.try_global::<content::ShellGlobal>()
         && shell.print_stats
     {
@@ -183,7 +180,89 @@ pub(crate) fn quit_app(cx: &mut App) {
         });
     }
     shutdown_backend(cx);
+}
+
+/// Leaves the application: prints the `--stats` line when asked, shuts the
+/// backend's workers down and quits through the platform's standard routine
+/// (the `on_app_quit` observer also shuts the backend down; idempotent).
+/// Called from the Workspace once the unsaved-changes flow allowed the exit
+/// (Quit menu / ⌘Q / Discard / red button).
+pub(crate) fn quit_app(cx: &mut App) {
+    print_stats_and_shutdown(cx);
+    // This exit was already approved by the unsaved flow: the
+    // `applicationShouldTerminate:` hook (issue 26) must let AppKit
+    // terminate now instead of asking a second time.
+    editroom_platform::allow_next_macos_termination();
     cx.quit();
+}
+
+/// Answers a deferred external termination (`NSTerminateLater`, issue 26)
+/// with YES after the unsaved flow approved the quit: prints `--stats` when
+/// asked, shuts the backend down and reports the exit to AppKit. Does not
+/// call `cx.quit()` — AppKit is already in its termination sequence.
+pub(crate) fn quit_after_external_termination(cx: &mut App) {
+    print_stats_and_shutdown(cx);
+    // Reply on a later foreground tick, after this GPUI update returned:
+    // `replyToApplicationShouldTerminate:YES` lets AppKit run
+    // `applicationWillTerminate:` inside the call, and GPUI's quit handler
+    // must not be re-entered while the App is borrowed.
+    cx.spawn(async move |_| {
+        if !editroom_platform::reply_macos_termination(true) {
+            eprintln!("editroom-app: external termination reply ignored: no pending request");
+        }
+    })
+    .detach();
+}
+
+/// Decides an external termination request (Dock Quit, logout/shutdown,
+/// another process's `NSRunningApplication.terminate()`, `NSApp terminate:`)
+/// for AppKit's `applicationShouldTerminate:` (issue 26): clean → `Allow`
+/// (terminate at once); dirty → `Defer` after raising the same unsaved panel
+/// as ⌘Q — the Workspace remembers the deferred reply and answers AppKit
+/// when the panel resolves.
+#[cfg(target_os = "macos")]
+fn request_external_termination(cx: &mut App) -> editroom_platform::TerminationDecision {
+    use editroom_platform::TerminationDecision;
+    let workspaces: Vec<_> = cx
+        .windows()
+        .into_iter()
+        .filter_map(|handle| handle.downcast::<content::Workspace>())
+        .collect();
+    for handle in workspaces {
+        if let Ok(true) = handle.update(cx, |workspace, _window, cx| {
+            workspace.begin_external_termination(cx)
+        }) {
+            return TerminationDecision::Defer;
+        }
+    }
+    TerminationDecision::Allow
+}
+
+/// Installs the macOS `applicationShouldTerminate:` hook on GPUI's app
+/// delegate class (GPUI 0.3.0 does not implement the method, so external
+/// terminations bypass the unsaved panel without it). A failure is logged and
+/// never blocks startup.
+#[cfg(target_os = "macos")]
+fn install_external_termination_hook(cx: &mut App) {
+    let async_app = cx.to_async();
+    let hook = editroom_platform::install_macos_termination_hook(Box::new(move || {
+        async_app.update(request_external_termination)
+    }));
+    match hook {
+        editroom_platform::TerminationHook::Installed => {
+            eprintln!(
+                "editroom-app: macOS external termination hook installed (applicationShouldTerminate:)"
+            );
+        }
+        editroom_platform::TerminationHook::AlreadyInstalled => {}
+        editroom_platform::TerminationHook::UpstreamPresent => eprintln!(
+            "editroom-app: app delegate already implements applicationShouldTerminate:; external termination hook left out"
+        ),
+        editroom_platform::TerminationHook::Unavailable => eprintln!(
+            "editroom-app: warning: external termination hook not installed; \
+             external quit requests may bypass the unsaved panel"
+        ),
+    }
 }
 
 fn main() {
@@ -306,6 +385,12 @@ fn main() {
         // menu bar is built; every render re-syncs it.
         i18n::init_from_settings();
         cx.set_menus(build_menus(&command_states(&handle)));
+        // External termination requests (Dock Quit, logout/shutdown, another
+        // process's NSRunningApplication.terminate(), NSApp terminate:) go
+        // through the same unsaved-changes panel as ⌘Q / the red button
+        // (issue 26).
+        #[cfg(target_os = "macos")]
+        install_external_termination_hook(cx);
         // Keep the menu bar's dynamic titles (Add/Remove Captions) and
         // CommandSpec::enabled disabled flags in sync with the session.
         //

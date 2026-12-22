@@ -257,6 +257,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn insert(&mut self, text: &str) -> bool
  pub fn invalidate(&self)
  pub fn is_armed_for(&self, binding: TabBinding) -> bool
+ pub fn is_armed(&self) -> bool
  pub fn is_audio(self) -> bool
  pub fn is_cancelled(&self) -> bool
  pub fn is_dir(&self, path: &str) -> bool
@@ -345,6 +346,8 @@ pub(crate) struct LocalHttpEndpoint
  pub struct ScriptRun
  pub(crate) fn apply_caption_style_change_core(&mut self, change: CaptionStyleChange)
  pub(crate) fn apply_inspector_action(&mut self, action: InspectorAction)
+ pub(crate) fn begin_external_termination_core(&mut self) -> bool
+ pub(crate) fn begin_external_termination(&mut self, cx: &mut Context<Self>) -> bool
  pub(crate) fn begin_track_gain_edit_core(&mut self, track: ViewTrackId, db: f64)
  pub(crate) fn cancel_caption_text_edit_core(&mut self)
  pub(crate) fn cancel_track_gain_edit_core(&mut self)
@@ -996,6 +999,7 @@ pub(crate) fn parse_blend_mode(name: &str) -> Option<BlendMode>
 pub(crate) fn parse_hex_color(text: &str) -> Option<(f64, f64, f64, f64)>
 pub(crate) fn parse_track_gain_text(text: &str) -> Option<f64>
 pub(crate) fn popover_position(
+pub(crate) fn quit_after_external_termination(cx: &mut App)
 pub(crate) fn quit_app(cx: &mut App)
 pub(crate) fn relocate_open_folder(old: &str, new: &str, open: &str) -> Option<String>
 pub(crate) fn resolve_from_cwd(path: &Path) -> Result<PathBuf, String>
@@ -2136,8 +2140,14 @@ pub(crate) struct WindowAudioReader
 
 ## editroom-platform
 
+pub enum TerminationDecision
+pub enum TerminationHook
+pub fn allow_next_macos_termination()
+pub fn install_macos_termination_hook(
 pub fn png_size(png: &[u8]) -> Option<(u32, u32)>
+pub fn reply_macos_termination(allow: bool) -> bool
 pub fn set_macos_dock_icon_png(png: &[u8]) -> bool
+pub use termination::
 
 ## editroom-project
 

@@ -7,6 +7,13 @@
 //! `pub` item is pure Rust and tested on every platform; on non-macOS targets
 //! the Dock call is a no-op returning `false`.
 
+mod termination;
+
+pub use termination::{
+    TerminationDecision, TerminationHook, allow_next_macos_termination,
+    install_macos_termination_hook, reply_macos_termination,
+};
+
 /// Width and height from a PNG's IHDR chunk, or `None` if `png` is not a PNG.
 ///
 /// Pure Rust, no dependencies: [`set_macos_dock_icon_png`] uses it to refuse

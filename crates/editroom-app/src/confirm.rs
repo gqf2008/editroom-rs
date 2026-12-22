@@ -131,6 +131,12 @@ impl SaveAsFlow {
         self.after = None;
     }
 
+    /// Whether any continuation is armed (for the external-termination
+    /// safety net: a Save As or a save in flight may still resume the exit).
+    pub fn is_armed(&self) -> bool {
+        self.after.is_some()
+    }
+
     /// Whether a continuation is armed for exactly `binding`.
     pub fn is_armed_for(&self, binding: TabBinding) -> bool {
         self.after
@@ -246,8 +252,11 @@ mod tests {
             generation: 5,
         };
         let mut save_as = SaveAsFlow::default();
+        assert!(!save_as.is_armed());
         save_as.arm(PendingAction::NewProject, origin);
+        assert!(save_as.is_armed());
         save_as.cancel();
+        assert!(!save_as.is_armed());
         // A later ordinary Save As completes: the cancelled action must not
         // run.
         assert_eq!(save_as.take_after_save(origin), None);
