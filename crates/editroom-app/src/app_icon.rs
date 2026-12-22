@@ -5,9 +5,11 @@
 //!   to AppKit through `editroom_platform::set_macos_dock_icon_png` (the app
 //!   crate itself stays `#![forbid(unsafe_code)]`). Inside `Editroom.app` the
 //!   bundle's `AppIcon.icns` already supplies the icon.
-//! - X11 window icon: `WindowOptions.icon` takes an `RgbaImage`; the 256 px
+//! - X11 window icon: `WindowOptions.icon` takes an `RgbaImage`; the 128 px
 //!   PNG is decoded once when the window is created. GPUI 0.3.0 reads the
-//!   field on X11 only (Wayland and macOS ignore it).
+//!   field on X11 only (Wayland and macOS ignore it). It writes the property
+//!   in one classic X11 ChangeProperty request, so 256 px (65,538 cardinals)
+//!   overflows the 16-bit request length and leaves an empty property.
 //! - Packaging (`scripts/package-*.sh` / `.ps1`) reads the same `app-icon/`
 //!   directory for the `.icns`, the hicolor PNG and the `.ico`.
 
@@ -16,9 +18,11 @@ use std::sync::Arc;
 /// 512x512 PNG for the macOS Dock (256 pt on a 2x display).
 const DOCK_ICON_PNG: &[u8] =
     include_bytes!("../assets/app-icon/AppIcon.appiconset/icon_512x512@1x.png");
-/// 256x256 PNG for the X11 window icon.
+/// 128x128 PNG for the X11 window icon. The larger packaging/Dock icons stay
+/// separate: this size keeps GPUI's single ChangeProperty request below the
+/// classic X11 65,535 32-bit-unit request-length limit (including its header).
 const WINDOW_ICON_PNG: &[u8] =
-    include_bytes!("../assets/app-icon/AppIcon.appiconset/icon_256x256@1x.png");
+    include_bytes!("../assets/app-icon/AppIcon.appiconset/icon_128x128@1x.png");
 
 /// Sets the macOS Dock icon for the running process (no-op elsewhere).
 ///
@@ -60,12 +64,16 @@ mod tests {
     }
 
     #[test]
-    fn embedded_window_icon_is_256_png() {
+    fn embedded_window_icon_fits_classic_x11_change_property() {
         assert_eq!(
             editroom_platform::png_size(WINDOW_ICON_PNG),
-            Some((256, 256))
+            Some((128, 128))
         );
         let icon = window_icon().expect("decode window icon");
-        assert_eq!(icon.dimensions(), (256, 256));
+        assert_eq!(icon.dimensions(), (128, 128));
+        // ChangeProperty has a six-unit header before the property data.
+        // GPUI 0.3.0 does not split the image across requests.
+        let property_cardinals = 2 + icon.width() as usize * icon.height() as usize;
+        assert!(property_cardinals + 6 <= u16::MAX as usize);
     }
 }
