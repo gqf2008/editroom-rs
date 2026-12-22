@@ -1269,6 +1269,15 @@ impl Workspace {
     /// rolled back (original `discardLive`); a marker rename already
     /// committed when its panel closed just above.
     pub(crate) fn switch_tab(&mut self, index: usize) {
+        self.switch_tab_core(index);
+        self.reconcile_external_termination();
+    }
+
+    /// The tab-switch body without the external-termination safety net:
+    /// `request_exit_core` picks the next dirty tab with it and sets the
+    /// quit prompt right after, so an internal exit switch must not answer
+    /// a deferred external termination NO in between.
+    fn switch_tab_core(&mut self, index: usize) {
         if index == self.active_tab || index >= self.tabs.len() {
             return;
         }
@@ -1602,6 +1611,11 @@ impl Workspace {
                 self.active_tab -= 1;
             }
         }
+        // Closing the active tab dropped its pending prompt (and armed
+        // continuation) above: answer a deferred external termination NO so
+        // AppKit never waits on a dropped panel (the render safety net would
+        // not run while the window is occluded).
+        self.reconcile_external_termination();
         true
     }
 
@@ -3608,7 +3622,7 @@ impl Workspace {
             ExitStep::Proceed => Some(exit),
             ExitStep::Confirm(tab) => {
                 if tab != self.active_tab {
-                    self.switch_tab(tab);
+                    self.switch_tab_core(tab);
                 }
                 // The panel is now up for this tab; Save / Discard resume
                 // the exit, Cancel leaves the window and the edits alone.
@@ -11668,6 +11682,9 @@ pub(crate) fn clear_transient_ui(ui: &mut UiState) {
         *bounds = None;
     }
     ui.settings_edit = None;
+    // The Workspace callers (`switch_tab` / `remove_tab_at`) run
+    // `reconcile_external_termination` right after this: a cancelled quit
+    // prompt must answer a deferred external termination NO.
     ui.unsaved.cancel();
     // Library/track-header transient editors and menus (issue 36): the
     // per-tab `media_folder` view state is deliberately kept, like zoom.
@@ -13745,6 +13762,61 @@ mod tests {
         ws.save_as_after.cancel();
         ws.reconcile_external_termination();
         assert!(!ws.external_termination, "aborted Save As cancels the quit");
+    }
+
+    #[test]
+    fn external_termination_is_answered_no_when_a_tab_switch_drops_the_panel() {
+        // The panel is open on the external quit (NSTerminateLater) and the
+        // user switches tabs: the prompt is dropped by the switch, so the
+        // reply NO must be sent right away (no render may run while the
+        // window is minimized/occluded).
+        let mut ws = exit_workspace(&[true, false], 0);
+        assert!(ws.begin_external_termination_core());
+        assert!(ws.external_termination);
+        assert_eq!(ws.ui.unsaved.pending(), Some(&PendingAction::QuitApp));
+        ws.switch_tab(1);
+        assert_eq!(ws.active_tab, 1);
+        assert!(!ws.ui.unsaved.is_open());
+        assert!(
+            !ws.external_termination,
+            "the deferred reply was answered NO by the switch"
+        );
+    }
+
+    #[test]
+    fn external_termination_is_answered_no_when_closing_the_active_tab_drops_the_panel() {
+        let mut ws = exit_workspace(&[true, false], 0);
+        assert!(ws.begin_external_termination_core());
+        assert!(ws.external_termination);
+        ws.close_active_tab();
+        assert_eq!(ws.tabs.len(), 1);
+        assert!(!ws.ui.unsaved.is_open());
+        assert!(
+            !ws.external_termination,
+            "closing the tab answered the deferred reply NO"
+        );
+    }
+
+    #[test]
+    fn internal_exit_tab_switch_keeps_the_deferred_external_reply() {
+        // Multi-tab external quit: Save on tab 0 completes, re-planning moves
+        // to dirty tab 1 (`switch_tab_core`) and raises the quit prompt there.
+        // That internal switch must not cancel the deferred AppKit reply.
+        let mut ws = exit_workspace(&[true, true], 0);
+        assert!(ws.begin_external_termination_core());
+        assert!(ws.external_termination);
+        let action = ws.ui.unsaved.save().expect("pending action");
+        assert_eq!(action, PendingAction::QuitApp);
+        // Tab 0 was saved (its backend is clean now): the Saved continuation
+        // re-plans the quit across every tab.
+        ws.backend = exit_probe(false);
+        assert_eq!(ws.request_exit_core(PendingAction::QuitApp), None);
+        assert_eq!(ws.active_tab, 1, "moved to the next dirty tab");
+        assert_eq!(ws.ui.unsaved.pending(), Some(&PendingAction::QuitApp));
+        assert!(
+            ws.external_termination,
+            "the internal exit switch keeps the external reply pending"
+        );
     }
 
     #[test]

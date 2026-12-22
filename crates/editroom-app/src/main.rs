@@ -228,6 +228,12 @@ fn request_external_termination(cx: &mut App) -> editroom_platform::TerminationD
         .into_iter()
         .filter_map(|handle| handle.downcast::<content::Workspace>())
         .collect();
+    // Only the first dirty workspace raises the panel and returns Defer:
+    // editroom-rs opens a single Workspace window today, so the loop below
+    // is effectively one iteration. With several workspaces a Defer on the
+    // first would still answer the one AppKit request, and the other
+    // workspaces' dirty tabs would be asked after its Save/Discard plan
+    // finishes (or by the safety net if that flow is dropped).
     for handle in workspaces {
         if let Ok(true) = handle.update(cx, |workspace, _window, cx| {
             workspace.begin_external_termination(cx)
@@ -235,6 +241,12 @@ fn request_external_termination(cx: &mut App) -> editroom_platform::TerminationD
             return TerminationDecision::Defer;
         }
     }
+    // Clean external quit: AppKit terminates as soon as this returns
+    // NSTerminateNow. GPUI's applicationWillTerminate only runs
+    // `on_app_quit` (shutdown_backend), so print `--stats` and stop the
+    // workers here to match `quit_app`; the observer's second
+    // `shutdown_backend` is idempotent and the stats line prints once.
+    print_stats_and_shutdown(cx);
     TerminationDecision::Allow
 }
 
