@@ -19,6 +19,8 @@
 # Outputs: shared libraries, ffmpeg/ffprobe, headers/pkg-config files, upstream
 # license texts, BUILD-INFO.txt and build-logs/ under the prefix. Downloads and
 # intermediate sources/build trees live beside the prefix, never in the repo.
+# Every binary explicitly targets macOS 13.0 (both the environment and
+# compiler/linker flags) and its LC_BUILD_VERSION/minos is asserted after install.
 # The install names intentionally contain the prefix at this stage;
 # package-macos.sh rewrites them to @rpath in the app bundle.
 
@@ -79,6 +81,14 @@ if [ "$(uname -s)" != "Darwin" ]; then
   exit 1
 fi
 arch="$(uname -m)"
+deployment_target="13.0"
+# Keep every produced Mach-O loadable at the app's declared minimum. These are
+# environment flags (not make command-line overrides), so OpenH264's platform
+# makefile still appends its own required C/C++/link flags.
+export MACOSX_DEPLOYMENT_TARGET="$deployment_target"
+export CFLAGS="${CFLAGS:+$CFLAGS }-mmacosx-version-min=$deployment_target"
+export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-mmacosx-version-min=$deployment_target"
+export LDFLAGS="${LDFLAGS:+$LDFLAGS }-mmacosx-version-min=$deployment_target"
 case "$arch" in
   arm64 | x86_64) ;;
   *) echo "build-ffmpeg-lgpl: unsupported macOS architecture $arch" >&2; exit 1 ;;
@@ -208,8 +218,8 @@ configure_args=(
   --disable-libopencore-amrwb
   --disable-libvo-amrwbenc
   --disable-libkvazaar
-  "--extra-cflags=-I$prefix/include"
-  "--extra-ldflags=-L$prefix/lib"
+  "--extra-cflags=-I$prefix/include -mmacosx-version-min=$deployment_target"
+  "--extra-ldflags=-L$prefix/lib -mmacosx-version-min=$deployment_target"
 )
 printf '%q\n' "${configure_args[@]}" > "$logs/ffmpeg-configure-args.txt"
 echo "build-ffmpeg-lgpl: configuring FFmpeg $ffmpeg_version"
@@ -240,10 +250,18 @@ grep -q ' libopenh264 ' "$logs/ffmpeg-encoders.txt"
 grep -q ' h264_videotoolbox ' "$logs/ffmpeg-encoders.txt"
 
 : > "$logs/otool-L.txt"
+: > "$logs/deployment-target.txt"
 for macho in "$ffmpeg" "$ffprobe" "$prefix"/lib/*.dylib; do
   [ -f "$macho" ] || continue
   printf '\n== %s ==\n' "$macho" >> "$logs/otool-L.txt"
   otool -L "$macho" >> "$logs/otool-L.txt"
+  minos="$(otool -l "$macho" | awk '/^ *minos / { print $2; exit } /^ *version / { print $2; exit }')"
+  sdk="$(otool -l "$macho" | awk '/^ *sdk / { print $2; exit }')"
+  printf '%s minos=%s sdk=%s\n' "$macho" "$minos" "${sdk:-legacy}" >> "$logs/deployment-target.txt"
+  if [ "$minos" != "$deployment_target" ]; then
+    echo "build-ffmpeg-lgpl: $macho has minos=$minos, expected $deployment_target" >&2
+    exit 1
+  fi
 done
 if grep -E '/opt/homebrew|/usr/local|libx264|libx265|libxvid|libvmaf|libfdk-aac|libkvazaar' "$logs/otool-L.txt"; then
   echo "build-ffmpeg-lgpl: forbidden external dependency found (see $logs/otool-L.txt)" >&2
@@ -276,6 +294,9 @@ The exact FFmpeg configure arguments are reproduced below. --disable-gpl,
 configuration; --disable-autodetect prevents build-host libraries from being
 picked up. VideoToolbox and AudioToolbox are Apple system frameworks.
 OpenH264 is the explicitly enabled, BSD-licensed H.264 software encoder.
+All binaries are built with MACOSX_DEPLOYMENT_TARGET=$deployment_target and
+-mmacosx-version-min=$deployment_target; their LC_BUILD_VERSION minos is checked
+against that value after installation.
 
 NOTICE
 printf '  %s\n' "${configure_args[@]}" >> "$doc/FFmpeg-NOTICE.txt"
@@ -297,6 +318,7 @@ openh264_version=$openh264_version
 openh264_url=$openh264_url
 openh264_sha256=$openh264_digest
 architecture=$arch
+deployment_target=$deployment_target
 configure=${configure_args[*]}
 INFO
 
@@ -304,3 +326,4 @@ printf 'build-ffmpeg-lgpl: installed %s\n' "$prefix"
 printf 'build-ffmpeg-lgpl: %s\n' "$ffmpeg_copyright"
 printf 'build-ffmpeg-lgpl: buildconf %s\n' "$logs/ffmpeg-buildconf.txt"
 printf 'build-ffmpeg-lgpl: linkage  %s\n' "$logs/otool-L.txt"
+printf 'build-ffmpeg-lgpl: minos    %s\n' "$logs/deployment-target.txt"

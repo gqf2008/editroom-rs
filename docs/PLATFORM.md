@@ -283,7 +283,10 @@ CARGO_JOBS=3 scripts/package-macos.sh   --ffmpeg-prefix /Volumes/DataExt/tmp/edi
 下载、中间源码、构建日志和安装前缀都在外盘。configure 显式禁用 GPL / nonfree / version3、静态库、
 文档、debug 与列出的 GPL/nonfree 编码器，`--disable-autodetect` 阻断 Homebrew 第三方库自动探测；
 唯一显式第三方库是 BSD 许可的 OpenH264，另启用 Apple VideoToolbox / AudioToolbox。
-构建后保存 `ffmpeg -buildconf`、`-version`、编码器列表与全部 `otool -L`，并安装上游 LGPL、
+OpenH264 与 FFmpeg 都以 `MACOSX_DEPLOYMENT_TARGET=13.0`、
+`-mmacosx-version-min=13.0` 构建（CFLAGS/CXXFLAGS/LDFLAGS 与 FFmpeg extra flags），安装后逐个检查
+`ffmpeg`/`ffprobe`/共享库的 `LC_BUILD_VERSION minos` 必须为 13.0；构建后保存
+`ffmpeg -buildconf`、`-version`、编码器列表、依赖与 minos 记录，并安装上游 LGPL、
 FFmpeg LICENSE、OpenH264 LICENSE 和带源码 URL/SHA-256 的 `FFmpeg-NOTICE.txt`。
 
 `package-macos.sh` 的 `--ffmpeg-prefix` 是必需的构建参数（`FFMPEG_PREFIX` 仅作环境回退），防止无参数时
@@ -295,7 +298,10 @@ FFmpeg LICENSE、OpenH264 LICENSE 和带源码 URL/SHA-256 的 `FFmpeg-NOTICE.tx
    到 `Contents/Frameworks/`。任何其它非 `/usr/lib`、`/System/Library` 的绝对依赖都 fail-closed。
 2. 将库 id 和依赖改成 `@rpath/<basename>`，主程序与 CLI 加
    `LC_RPATH=@executable_path/../Frameworks`，dylib 加 `@loader_path`；保存最终 `otool` 和 rpath 记录。
-3. 在签名前放好图标、Info.plist 与 `Contents/Resources/FFmpeg/` 许可/源码说明。按
+3. 在签名前放好图标、Info.plist、仓库根 `LICENSE`、AppIcon `LICENSE-Editroom.txt` 与
+   `Contents/Resources/FFmpeg/` 许可/源码说明；缺任一强制文件或 OpenH264 许可就失败。
+   主程序通过链接参数也从 11.0 改到 13.0，并逐个断言所有捆绑 Mach-O 的 minos 等于
+   Info.plist 的 `LSMinimumSystemVersion=13.0`（有更新的就直接失败）。按
    dylib → CLI → app 的顺序用调用者给定 Developer ID 做 hardened runtime + secure timestamp 签名；
    任一签名失败会把**整个包**一致回退 ad-hoc 并写明，随后必须
    `codesign --verify --deep --strict` 通过。

@@ -19,12 +19,14 @@
 #   --verify-media FILE  run the packaged app in `env -i` with a temporary HOME,
 #                        import+append+export this fixture, require empty stdout,
 #                        and probe the result with the bundled ffprobe
+#   --selftest           exercise missing/empty option-value guards (no build)
 #
 # Outputs under $CARGO_TARGET_DIR/dist:
 #   Editroom.app/
 #   Editroom-<version>-macos-<arch>.dmg
-#   otool-bundle.txt, rpath-bundle.txt, ffmpeg-buildconf.txt,
-#   codesign-verify.txt, signature-mode.txt and optional verify-clean/
+#   otool-bundle.txt, rpath-bundle.txt, minos-bundle.txt,
+#   ffmpeg-buildconf.txt, codesign-verify.txt, signature-mode.txt and
+#   optional verify-clean/
 #
 # locate_ffmpeg() checks the program's own directory first, so ffmpeg and
 # ffprobe live in Contents/MacOS. All FFmpeg and OpenH264 dylibs live in
@@ -34,7 +36,9 @@
 # external, as provided by macOS.
 #
 # LGPL notices and corresponding-source URLs come from the FFmpeg prefix's
-# share/doc/ffmpeg directory. They are installed before signing. No notarytool
+# share/doc/ffmpeg directory. The editroom-rs and AppIcon MIT licenses are
+# mandatory too. Every Mach-O must have minos=13.0, matching Info.plist.
+# All resources are verified before signing. No notarytool
 # submission, stapling, tag, push or release is performed.
 
 set -uo pipefail
@@ -44,18 +48,46 @@ cd "$repo" || exit 1
 # Sourced after the cd: target-dir.sh picks the target directory from this repo.
 . "$repo/scripts/lib/target-dir.sh"
 jobs="${CARGO_JOBS:-4}"
+deployment_target="13.0"
 ffmpeg_prefix="${FFMPEG_PREFIX:-}"
 sign_identity="${CODESIGN_IDENTITY:--}"
 verify_media=""
 
 usage() {
-  sed -n '2,38p' "$0"
+  sed -n '2,/^$/p' "$0"
+}
+selftest() {
+  local option
+  for option in --ffmpeg-prefix --sign-identity --verify-media; do
+    "$0" "$option" > /dev/null 2>&1
+    if [ "$?" -ne 2 ]; then
+      echo "package-macos: selftest failed: $option without a value" >&2
+      return 1
+    fi
+    "$0" "$option" "" > /dev/null 2>&1
+    if [ "$?" -ne 2 ]; then
+      echo "package-macos: selftest failed: $option with an empty value" >&2
+      return 1
+    fi
+  done
+  echo "package-macos: option selftest OK"
 }
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --ffmpeg-prefix) ffmpeg_prefix="${2:-}"; shift 2 ;;
-    --sign-identity) sign_identity="${2:-}"; shift 2 ;;
-    --verify-media) verify_media="${2:-}"; shift 2 ;;
+    --ffmpeg-prefix | --sign-identity | --verify-media)
+      if [ "$#" -lt 2 ] || [ -z "${2:-}" ]; then
+        echo "package-macos: $1 requires a non-empty value" >&2
+        usage >&2
+        exit 2
+      fi
+      case "$1" in
+        --ffmpeg-prefix) ffmpeg_prefix="$2" ;;
+        --sign-identity) sign_identity="$2" ;;
+        --verify-media) verify_media="$2" ;;
+      esac
+      shift 2
+      ;;
+    --selftest) selftest; exit $? ;;
     -h|--help) usage; exit 0 ;;
     *) echo "package-macos: unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -69,7 +101,8 @@ fi
 ffmpeg_prefix="$(cd "$ffmpeg_prefix" && pwd -P)"
 for required in bin/ffmpeg bin/ffprobe lib/pkgconfig/libavutil.pc \
   share/doc/ffmpeg/COPYING.LGPLv2.1 share/doc/ffmpeg/COPYING.LGPLv3 \
-  share/doc/ffmpeg/LICENSE.md share/doc/ffmpeg/FFmpeg-NOTICE.txt; do
+  share/doc/ffmpeg/LICENSE.md share/doc/ffmpeg/FFmpeg-NOTICE.txt \
+  share/doc/ffmpeg/OpenH264-LICENSE.txt; do
   if [ ! -e "$ffmpeg_prefix/$required" ]; then
     echo "package-macos: incomplete FFmpeg prefix: missing $ffmpeg_prefix/$required" >&2
     exit 1
@@ -105,7 +138,15 @@ if [ -z "$version" ]; then
 fi
 arch="$(uname -m)"
 dist="$CARGO_TARGET_DIR/dist"
-mkdir -p "$dist"
+mkdir -p "$dist" || exit 1
+
+# Match LSMinimumSystemVersion in both the Rust executable and every bundled
+# library. RUSTFLAGS is intentional: the Rust arm64 default is otherwise 11.0,
+# while a C-only MACOSX_DEPLOYMENT_TARGET does not reliably rewrite its load
+# command. The post-assembly audit below proves the result for every Mach-O.
+export MACOSX_DEPLOYMENT_TARGET="$deployment_target"
+RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-mmacosx-version-min=$deployment_target"
+export RUSTFLAGS
 
 # ffmpeg-sys-next and every transitive build must see only this prefix.
 export FFMPEG_DIR="$ffmpeg_prefix"
@@ -127,22 +168,29 @@ fi
 
 app="$dist/Editroom.app"
 frameworks="$app/Contents/Frameworks"
-rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$frameworks"
-cp "$bin" "$app/Contents/MacOS/editroom-app"
-cp "$ffmpeg_prefix/bin/ffmpeg" "$app/Contents/MacOS/ffmpeg"
-cp "$ffmpeg_prefix/bin/ffprobe" "$app/Contents/MacOS/ffprobe"
-chmod 755 "$app/Contents/MacOS/editroom-app" "$app/Contents/MacOS/ffmpeg" "$app/Contents/MacOS/ffprobe"
+rm -rf "$app" || exit 1
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$frameworks" || exit 1
+cp "$bin" "$app/Contents/MacOS/editroom-app" || exit 1
+cp "$ffmpeg_prefix/bin/ffmpeg" "$app/Contents/MacOS/ffmpeg" || exit 1
+cp "$ffmpeg_prefix/bin/ffprobe" "$app/Contents/MacOS/ffprobe" || exit 1
+chmod 755 "$app/Contents/MacOS/editroom-app" "$app/Contents/MacOS/ffmpeg" "$app/Contents/MacOS/ffprobe" || exit 1
 
 notice_dir="$app/Contents/Resources/FFmpeg"
-mkdir -p "$notice_dir"
-cp "$ffmpeg_prefix/share/doc/ffmpeg/COPYING.LGPLv2.1" "$notice_dir/"
-cp "$ffmpeg_prefix/share/doc/ffmpeg/COPYING.LGPLv3" "$notice_dir/"
-cp "$ffmpeg_prefix/share/doc/ffmpeg/LICENSE.md" "$notice_dir/"
-cp "$ffmpeg_prefix/share/doc/ffmpeg/FFmpeg-NOTICE.txt" "$notice_dir/"
-if [ -f "$ffmpeg_prefix/share/doc/ffmpeg/OpenH264-LICENSE.txt" ]; then
-  cp "$ffmpeg_prefix/share/doc/ffmpeg/OpenH264-LICENSE.txt" "$notice_dir/"
-fi
+mkdir -p "$notice_dir" || exit 1
+cp "$ffmpeg_prefix/share/doc/ffmpeg/COPYING.LGPLv2.1" "$notice_dir/" || exit 1
+cp "$ffmpeg_prefix/share/doc/ffmpeg/COPYING.LGPLv3" "$notice_dir/" || exit 1
+cp "$ffmpeg_prefix/share/doc/ffmpeg/LICENSE.md" "$notice_dir/" || exit 1
+cp "$ffmpeg_prefix/share/doc/ffmpeg/FFmpeg-NOTICE.txt" "$notice_dir/" || exit 1
+cp "$ffmpeg_prefix/share/doc/ffmpeg/OpenH264-LICENSE.txt" "$notice_dir/" || exit 1
+app_icon_license="$repo/crates/editroom-app/assets/app-icon/LICENSE-Editroom.txt"
+for license_src in "$repo/LICENSE" "$app_icon_license"; do
+  if [ ! -s "$license_src" ]; then
+    echo "package-macos: required MIT license is missing: $license_src" >&2
+    exit 1
+  fi
+done
+cp "$repo/LICENSE" "$app/Contents/Resources/LICENSE" || exit 1
+cp "$app_icon_license" "$app/Contents/Resources/LICENSE-Editroom.txt" || exit 1
 
 # Recursively copy exactly the dependencies rooted at the supplied FFmpeg
 # prefix. Any other non-system absolute dependency is an error, not something
@@ -161,7 +209,7 @@ bundle_deps() { # bundle_deps <Mach-O file>
             return 1
           fi
           cp -L "$dep" "$frameworks/$base" || return 1
-          chmod 755 "$frameworks/$base"
+          chmod 755 "$frameworks/$base" || return 1
           echo "package-macos: bundled $base"
           bundle_deps "$frameworks/$base" || return 1
         fi
@@ -176,7 +224,8 @@ bundle_deps() { # bundle_deps <Mach-O file>
 for target in "$app/Contents/MacOS/editroom-app" "$app/Contents/MacOS/ffmpeg" "$app/Contents/MacOS/ffprobe"; do
   bundle_deps "$target" || exit 1
 done
-for required in libavcodec.dylib libavformat.dylib libavutil.dylib libswscale.dylib libswresample.dylib; do
+for required in libavcodec.dylib libavformat.dylib libavutil.dylib libswscale.dylib \
+  libswresample.dylib libavdevice.dylib libavfilter.dylib libopenh264.dylib; do
   # Match the major-versioned install name, not the unversioned development link.
   if ! find "$frameworks" -maxdepth 1 -name "${required%.dylib}.*.dylib" -print | grep -q .; then
     echo "package-macos: required FFmpeg library $required was not bundled" >&2
@@ -229,21 +278,21 @@ done
 # entries named icon_<size>.png; the asset catalog spells them @1x).
 iconset_src="$repo/crates/editroom-app/assets/app-icon/AppIcon.appiconset"
 iconset="$dist/AppIcon.iconset"
-rm -rf "$iconset"
-mkdir -p "$iconset"
+rm -rf "$iconset" || exit 1
+mkdir -p "$iconset" || exit 1
 for size in 16x16 32x32 128x128 256x256 512x512; do
   cp "$iconset_src/icon_${size}@1x.png" "$iconset/icon_${size}.png" || { echo "package-macos: missing icon $iconset_src/icon_${size}@1x.png" >&2; rm -rf "$iconset"; exit 1; }
   cp "$iconset_src/icon_${size}@2x.png" "$iconset/icon_${size}@2x.png" || { echo "package-macos: missing icon $iconset_src/icon_${size}@2x.png" >&2; rm -rf "$iconset"; exit 1; }
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 status=$?
-rm -rf "$iconset"
+rm -rf "$iconset" || exit 1
 if [ "$status" -ne 0 ] || [ ! -s "$app/Contents/Resources/AppIcon.icns" ]; then
   echo "package-macos: iconutil failed to build AppIcon.icns (exit $status)" >&2
   exit 1
 fi
 
-cat > "$app/Contents/Info.plist" <<PLIST
+cat > "$app/Contents/Info.plist" <<PLIST || exit 1
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -277,19 +326,63 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-printf 'APPL????' > "$app/Contents/PkgInfo"
+printf 'APPL????' > "$app/Contents/PkgInfo" || exit 1
+
+# No signature may hide an incomplete bundle. Check every contract/resource
+# file, including both MIT licenses and the mandatory OpenH264 BSD license.
+require_bundle_file() {
+  if [ ! -f "$1" ] || [ ! -s "$1" ]; then
+    echo "package-macos: required bundle file missing or empty: $1" >&2
+    exit 1
+  fi
+}
+expected_files=(
+  Contents/Info.plist
+  Contents/PkgInfo
+  Contents/MacOS/editroom-app
+  Contents/MacOS/ffmpeg
+  Contents/MacOS/ffprobe
+  Contents/Resources/AppIcon.icns
+  Contents/Resources/LICENSE
+  Contents/Resources/LICENSE-Editroom.txt
+  Contents/Resources/FFmpeg/COPYING.LGPLv2.1
+  Contents/Resources/FFmpeg/COPYING.LGPLv3
+  Contents/Resources/FFmpeg/LICENSE.md
+  Contents/Resources/FFmpeg/FFmpeg-NOTICE.txt
+  Contents/Resources/FFmpeg/OpenH264-LICENSE.txt
+)
+for target in "$frameworks"/*.dylib; do
+  [ -f "$target" ] || continue
+  expected_files+=("${target#$app/}")
+done
+for required in "${expected_files[@]}"; do
+  require_bundle_file "$app/$required"
+done
+plist_minos="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")"
+if [ "$plist_minos" != "$deployment_target" ]; then
+  echo "package-macos: LSMinimumSystemVersion=$plist_minos, expected $deployment_target" >&2
+  exit 1
+fi
 
 # Record final linkage before signatures (signing adds code-signature slots but
 # does not change install names). Every non-system dependency must be @rpath
 # and have a real file in Contents/Frameworks.
-: > "$dist/otool-bundle.txt"
-: > "$dist/rpath-bundle.txt"
+: > "$dist/otool-bundle.txt" || exit 1
+: > "$dist/rpath-bundle.txt" || exit 1
+: > "$dist/minos-bundle.txt" || exit 1
 for target in "$app/Contents/MacOS/editroom-app" "$app/Contents/MacOS/ffmpeg" "$app/Contents/MacOS/ffprobe" "$frameworks"/*.dylib; do
   [ -f "$target" ] || continue
   printf '\n== %s ==\n' "${target#$app/}" >> "$dist/otool-bundle.txt"
   otool -L "$target" >> "$dist/otool-bundle.txt" || exit 1
   printf '\n== %s ==\n' "${target#$app/}" >> "$dist/rpath-bundle.txt"
-  otool -l "$target" | grep -A3 LC_RPATH >> "$dist/rpath-bundle.txt"
+  otool -l "$target" | grep -A3 LC_RPATH >> "$dist/rpath-bundle.txt" || exit 1
+  minos="$(otool -l "$target" | awk '/^ *minos / { print $2; exit } /^ *version / { print $2; exit }')"
+  sdk="$(otool -l "$target" | awk '/^ *sdk / { print $2; exit }')"
+  printf '%s minos=%s sdk=%s\n' "${target#$app/}" "$minos" "${sdk:-legacy}" >> "$dist/minos-bundle.txt" || exit 1
+  if [ "$minos" != "$deployment_target" ]; then
+    echo "package-macos: $target has minos=$minos, expected LSMinimumSystemVersion=$deployment_target" >&2
+    exit 1
+  fi
   while IFS= read -r dep; do
     [ -n "$dep" ] || continue
     case "$dep" in
@@ -341,7 +434,7 @@ else
   echo "package-macos: no signing identity supplied; using ad-hoc signatures"
   sign_all "-" || { echo "package-macos: ad-hoc signing failed" >&2; exit 1; }
 fi
-printf '%s\n' "$signature_mode" > "$dist/signature-mode.txt"
+printf '%s\n' "$signature_mode" > "$dist/signature-mode.txt" || exit 1
 codesign --verify --deep --strict --verbose=2 "$app" > "$dist/codesign-verify.txt" 2>&1
 status=$?
 cat "$dist/codesign-verify.txt"
@@ -353,8 +446,8 @@ fi
 # Run bundled tools without Homebrew, pkg-config, DYLD variables or the user's
 # HOME. This also exercises every @rpath needed by the CLI itself.
 verify_root="$dist/verify-clean"
-rm -rf "$verify_root"
-mkdir -p "$verify_root/home" "$verify_root/tmp"
+rm -rf "$verify_root" || exit 1
+mkdir -p "$verify_root/home" "$verify_root/tmp" || exit 1
 env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$verify_root/home" TMPDIR="$verify_root/tmp" \
   "$app/Contents/MacOS/ffmpeg" -hide_banner -buildconf > "$dist/ffmpeg-buildconf.txt" 2>&1
 status=$?
@@ -402,15 +495,15 @@ if [ -n "$verify_media" ]; then
 fi
 
 stage="$dist/dmg-stage"
-rm -rf "$stage"
-mkdir -p "$stage"
-cp -R "$app" "$stage/Editroom.app"
-ln -s /Applications "$stage/Applications"
+rm -rf "$stage" || exit 1
+mkdir -p "$stage" || exit 1
+cp -R "$app" "$stage/Editroom.app" || exit 1
+ln -s /Applications "$stage/Applications" || exit 1
 dmg="$dist/Editroom-$version-macos-$arch.dmg"
-rm -f "$dmg"
+rm -f "$dmg" || exit 1
 hdiutil create -volname "Editroom $version" -srcfolder "$stage" -ov -format UDZO "$dmg"
 status=$?
-rm -rf "$stage"
+rm -rf "$stage" || exit 1
 if [ "$status" -ne 0 ]; then
   echo "package-macos: hdiutil create failed (exit $status)" >&2
   exit "$status"
@@ -423,9 +516,13 @@ if [ "$status" -ne 0 ]; then
   exit "$status"
 fi
 
-bytes="$(stat -f %z "$dmg")"
-sha="$(/usr/bin/shasum -a 256 "$dmg" | cut -d' ' -f1)"
-printf '%s  %s\n' "$sha" "$(basename "$dmg")" > "$dist/DMG-SHA256.txt"
+bytes="$(stat -f %z "$dmg")" || exit 1
+sha="$(/usr/bin/shasum -a 256 "$dmg" | cut -d' ' -f1)" || exit 1
+if [ -z "$bytes" ] || [ -z "$sha" ]; then
+  echo "package-macos: cannot measure the DMG" >&2
+  exit 1
+fi
+printf '%s  %s\n' "$sha" "$(basename "$dmg")" > "$dist/DMG-SHA256.txt" || exit 1
 echo "package-macos: app  $app ($(du -sh "$app" | cut -f1))"
 echo "package-macos: dmg  $dmg ($bytes bytes, $(du -h "$dmg" | cut -f1))"
 echo "package-macos: sha256 $sha"

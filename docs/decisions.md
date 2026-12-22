@@ -18,6 +18,11 @@
 - **理由**：动态库 `@rpath` 自包含同时满足用户双击即用和 LGPL 可替换性；`--disable-autodetect` 比逐个
   猜测 Homebrew 库更能防止构建机环境污染产物。OpenH264 提供无 VideoToolbox 时的 H.264 软件兜底，
   HEVC 仍依赖 VideoToolbox。源码归档摘要、构建配置和 `otool` 证据可复跑审计。
+- **修订（评审 P1/P2，同日）**：FFmpeg/OpenH264/主程序统一显式部署目标 **macOS 13.0**
+  （`MACOSX_DEPLOYMENT_TARGET`、`-mmacosx-version-min=13.0`；Rust 主程序也加链接参数），构建与打包两端逐个
+  Mach-O 校验 minos 等于 Info.plist 的 `LSMinimumSystemVersion`，不再出现声明 13.0 而库实际要 26.5 的失配。
+  包内必须同时有仓库 MIT `LICENSE`、AppIcon `LICENSE-Editroom.txt`、FFmpeg LGPL 文本与 OpenH264 BSD 许可；
+  缺文件在签名前失败。CLI 参数缺值/空值直接返回用法与 exit 2，并有 `--selftest`。
 - **边界**：本机 Developer ID 签名不是公证；隔离环境测试也不是一台从未安装 Homebrew 的实体 Mac。
   公证、stapling 和对外发布仍由 Owner 逐次授权。Linux/Windows 打包不由此决策改变。
 

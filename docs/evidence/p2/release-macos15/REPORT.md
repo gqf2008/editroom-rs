@@ -33,6 +33,7 @@ scripts/build-ffmpeg-lgpl.sh \
 | OpenH264 | 2.7.0，`https://github.com/cisco/openh264/archive/refs/tags/v2.7.0.tar.gz` |
 | OpenH264 tarball SHA-256 | `5178775c8b440073e70920e97d195efff721c0e56d0a78cc82c919e95d54924d` |
 | 架构 | macOS arm64 |
+| deployment target | **macOS 13.0**（`MACOSX_DEPLOYMENT_TARGET` 与 `-mmacosx-version-min=13.0`） |
 
 摘要来自实际下载文件，`source-archives-sha256.txt` 另做了一次独立 `shasum -a 256`；随后脚本把这些摘要作为预期值固定。
 未声称验证了上游 PGP 签名（见「未验证/风险」）。
@@ -49,6 +50,11 @@ scripts/build-ffmpeg-lgpl.sh \
 --disable-libfdk-aac --disable-libopencore-amrnb --disable-libopencore-amrwb
 --disable-libvo-amrwbenc --disable-libkvazaar
 ```
+
+OpenH264、FFmpeg 以及主程序都显式以 macOS 13.0 为最低系统；OpenH264 用环境
+`CFLAGS/CXXFLAGS/LDFLAGS=-mmacosx-version-min=13.0`，FFmpeg configure 的 extra cflags/ldflags 也带该参数。
+构建脚本安装后逐个断言 `ffmpeg`/`ffprobe`/共享库的 `LC_BUILD_VERSION minos` 等于 13.0；旧版是 26.5，
+与 app 的 `LSMinimumSystemVersion=13.0` 失配，本修复消除该问题（见 §9）。
 
 `ffmpeg-license-and-external-libs.txt` 的原始结果：
 
@@ -80,9 +86,11 @@ OpenH264 是从固定源码构建的共享库（BSD 许可），不是系统/Hom
    avcodec/avdevice/avfilter/avformat/avutil/swresample/swscale 与 OpenH264。
 3. 把库 id 与依赖改为 `@rpath/<basename>`；主程序和 CLI 加
    `@executable_path/../Frameworks`，dylib 加 `@loader_path`。
-4. 附 `COPYING.LGPLv2.1`、`COPYING.LGPLv3`、FFmpeg `LICENSE.md`、OpenH264 `LICENSE` 和
-   `FFmpeg-NOTICE.txt`（实际 FFmpeg copyright 行、版本、configure、对应源码 URL/SHA-256 与替换说明）。
-5. 所有资源就位后，按 dylib → CLI → app 顺序做 Developer ID hardened runtime + secure timestamp 签名。
+4. 附 `COPYING.LGPLv2.1`、`COPYING.LGPLv3`、FFmpeg `LICENSE.md`、OpenH264 BSD `LICENSE`、
+   `FFmpeg-NOTICE.txt`、仓库根 MIT `LICENSE` 和 AppIcon MIT `LICENSE-Editroom.txt`。OpenH264 许可与两个
+   MIT 许可都是必需文件；签名前核对完整文件清单，缺文件或空文件立即失败。
+5. 所有资源就位后，断言 Info.plist 的 `LSMinimumSystemVersion=13.0`，并逐个检查全部捆绑 Mach-O 的
+   minos 精确等于 13.0；有更新或缺失即失败。然后按 dylib → CLI → app 顺序做 Developer ID hardened runtime + secure timestamp 签名。
    若 Developer ID 任一步失败，整个包一致重签 ad-hoc 并标明；不会部分回退。
 6. 可用 `--verify-media` 自动做 `env -i` 导出与包内 ffprobe 校验；DMG 后跑 `hdiutil verify`。
    脚本没有 notarytool/staple 路径。
@@ -202,7 +210,8 @@ CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/release-macos15/gates scripts/gates.sh
 - **未公证、未 staple、未发布**：`spctl` 已明确拒绝为 Unnotarized Developer ID。经过浏览器下载且带 quarantine 的
   产品要无阻碍双击，仍需 Owner 逐次授权的 notarytool/staple 流程；本包只解决运行期依赖自包含。
 - 隔离环境是在同一台仍安装 Homebrew 的开发机上做的；`otool` 与 `@rpath` 证明无外部引用，但**没有在一台从未安装
-  Homebrew 的实体 Mac 上验证**。未测试 macOS 13/14 等最低系统版本，仅本机 macOS 27.2.1 arm64（Darwin 27.2.0）。
+  Homebrew 的实体 Mac 上验证**。所有捆绑代码的 minos 已实测为 13.0，声明的最低系统是 macOS 13.0；
+  **没有在 macOS 13 机器上实际启动运行**，仅在本机 macOS 27.2.1 arm64（Darwin 27.2.0）验证。
 - 没有 x86_64 包；Linux/Windows 不在本路，也没有改变其打包状态。
 - 默认无编辑导出是 StreamCopy；两种编码器由包内 CLI 单独实测。完整合成/调色导出没有在本路另做长片性能或像素基准。
 - OpenH264 只提供 H.264 软件兜底；HEVC 无软件兜底，使用 VideoToolbox。H.264/HEVC/AAC 专利许可仍是发布方责任，
@@ -211,3 +220,19 @@ CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/release-macos15/gates scripts/gates.sh
   依赖其服务保持字节稳定；需要长期镜像时可把已校验 tarball 存入项目批准的制品存储。
 - 包内 LGPL 动态库可由兼容构建替换并需重新签名；`FFmpeg-NOTICE.txt` 给出 configure 和对应源码 URL。
   没有捆绑 FFmpeg 源码 tar 本身，提供的是官方对应源码获取方式。
+
+
+## 9. 评审 ACCEPT WITH CHANGES 的修复
+
+- **P1-1 deployment target**：OpenH264/FFmpeg 加 `MACOSX_DEPLOYMENT_TARGET=13.0` 和编译/链接
+  `-mmacosx-version-min=13.0`；Rust 主程序加 `-C link-arg=-mmacosx-version-min=13.0`。构建端和打包端都断言
+  每个 Mach-O 的 minos 等于 13.0，打包端还核对 Info.plist 的值。修正前的 `ffmpeg`/库是 26.5、主程序是 11.0；
+  修正后的逐文件原始结果见 `ffmpeg-minos-prefix.txt` 与 `app-minos.txt`。
+- **P1-2 MIT licenses**：包内新增 `Contents/Resources/LICENSE`（与 main `d440a65` 的仓库根 LICENSE 逐字节相同）
+  和 `Contents/Resources/LICENSE-Editroom.txt`；两者存在且非空是签名前的强制条件。
+  本分支按“不 merge”约束没有把 main 合入，只引入该许可证原文，来源记于此。
+- **P2-1 option parsing**：三个带值参数缺值或空值都在解析处输出错误/用法并 exit 2；新增可复现
+  `scripts/package-macos.sh --selftest`。原始负向测试在 `package-option-guards.log`。
+- **P2-2 fail-closed files**：关键 mkdir/cp/ln/chmod/rm、Info.plist/PkgInfo 写入、DMG staging 与哈希记录
+  都检查失败；OpenH264 许可由可选改为前缀必需，签名前核对完整预期文件清单。缺失 OpenH264 许可的负向测试在
+  `package-missing-openh264-license.log`。
