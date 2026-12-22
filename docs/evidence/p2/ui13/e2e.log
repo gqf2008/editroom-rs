@@ -1,7 +1,7 @@
-# Captions UI (issue 35) offscreen E2E — 2026-12-22 13:58:41 +0800
+# Captions UI (issue 35) offscreen E2E — 2026-12-22 14:12:50 +0800
 cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui13
-git HEAD: e9870b10d66837b97d1052ee2c7651f4cbd3394e
-tracked changes outside docs/evidence/p2/ui13: 7
+git HEAD: 9d6aeef67809bf15623046e19ac26592ad3b08d5
+tracked changes outside docs/evidence/p2/ui13: 0
 app: /Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba/debug/editroom-app
 script: /Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba/e2e-captions-ui/en.txt
 settings file (isolated): /Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba/e2e-captions-ui/settings.json
@@ -242,8 +242,6 @@ exit=0
 --- stderr ---
 editroom-app: script /Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba/e2e-captions-ui/en.txt: 203 step(s), captures -> docs/evidence/p2/ui13/shots
 editroom-app: script [00] ok: "setting-set"
-2026-12-22 13:58:42.708 editroom-app[63517:150074692] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
-2026-12-22 13:58:42.714 editroom-app[63517:150074692] error messaging the mach port for IMKCFRunLoopWakeUpReliable
 editroom-app: script [01] ok: "setting-external"
 editroom-app: script [02] ok: "setting-external"
 editroom-app: script [03] ok: "setting-external"
@@ -476,8 +474,6 @@ exit=0
 --- stderr ---
 editroom-app: opening /Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba/e2e-captions-ui/captions.room
 editroom-app: script /Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba/e2e-captions-ui/zh_hans.txt: 8 step(s), captures -> docs/evidence/p2/ui13/shots
-2026-12-22 13:58:50.349 editroom-app[63678:150075701] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
-2026-12-22 13:58:50.409 editroom-app[63678:150075701] error messaging the mach port for IMKCFRunLoopWakeUpReliable
 editroom-app: script [00] ok: "setting-set"
 editroom-app: script [01] ok: "caption-select"
 editroom-app: script [02] ok: "caption-section"
@@ -520,21 +516,21 @@ editroom-app: script OK (8 step(s))
 stdout bytes: 0
 
 ## shots
-01_caption_selected_en.png 682465 bytes sha256=630a1e84d503956fdd6f66c562627482d35a883b1e499e9c98fd25170b748577
-02_caption_editing_en.png 677688 bytes sha256=ea44131492d0d5d7a7154e52e504cf252524cb82b040c31c502a8f2c361bd4a1
-03_caption_panels_en.png 681162 bytes sha256=361d61161d758e29e5c68e78b0e902923f56b3a46eb98a015ba3f2698bc60bfd
-04_caption_shadow_transform_en.png 659484 bytes sha256=c3925bbf23d73ba1f1296c5c6ae53c50f43be31971c8288367ca50d82bd3e4a7
-05_caption_style_focus_en.png 675294 bytes sha256=37cf9f97295aae2d715d8d8a3fa849f012dd50e62a9fada29357caba4b9558f6
+01_caption_selected_en.png 682406 bytes sha256=9999eb710bd00ac095440a9c32a557818a635cad985939018311c83e4693947a
+02_caption_editing_en.png 677629 bytes sha256=77cb156e57c61566dc459e4dc32223d04090ee7b01fdee3a5e931a29e33cacee
+03_caption_panels_en.png 681103 bytes sha256=55150663686c20fbcb703ea3ad9683ec8be90ddf881cfa5d83bc3212ceee95b6
+04_caption_shadow_transform_en.png 659425 bytes sha256=c503dab4f3c80761e9b31e9a56b801dbdfe66ce448c15e068dd36967b96a2072
+05_caption_style_focus_en.png 675235 bytes sha256=cbb8f3575344cb15263f6088704a23c75bd8ed487cdb9370c81ee48d1f8e2257
 06_caption_zh_hans.png 671228 bytes sha256=6c98f3014dc236a4a2edaf8d4d4b980e4dc6c2fc64828e00234cb698111aa6cc
 07_caption_ja.png 706575 bytes sha256=06d6bbd0c46aa2e9d7d703fd1d7e250d9c5a8ae6bff664c47afd903943c3669a
-08_caption_multiline_en.png 688045 bytes sha256=f7747245d644e5c60673f2ba7d1b63e410495254769fa9a4970f600e316ee33e
-09_caption_font_picker_en.png 638469 bytes sha256=62133e1a24112fbb87f51846a4ca9d853e27fb7db5cc26b226cde617b6c24bbd
-10_caption_palette_en.png 680011 bytes sha256=4f766401d2e88ac62a8a2ef4abdaafe050db9e2be229feb18dc9947dd22011b4
-11_caption_context_menu_en.png 698842 bytes sha256=9295158f93ee3c1a56605d55b9913aa38ced3f3fe51926658ea57f664b41a38e
-12_caption_slider_drag_en.png 743474 bytes sha256=116745a9e923aa3f5f45eb7a2a2ba28849c1c166cba139fc04a3119706399803
-13_caption_section_folded_en.png 687697 bytes sha256=842eda02a479db434da049c64f653fbf9c6256191343063678b94b27f8d6d345
+08_caption_multiline_en.png 687985 bytes sha256=bd048e7c6ebc54e1315e8d4c375dd6f416e97ec019299cc8dc5d222eb5c67260
+09_caption_font_picker_en.png 638410 bytes sha256=b004517cec5eab3c0daebbdd6f6016e81e1db528b649b6b50a73b298456fbd66
+10_caption_palette_en.png 679951 bytes sha256=1b1f3630f5ba8b44523934dfa1a00ca14b9380cda13b29735f7233397acc2149
+11_caption_context_menu_en.png 698783 bytes sha256=7ccd89ba4979cf291306ca7d8320d1f9d7916e0edbc536f2accc880326d5ba1b
+12_caption_slider_drag_en.png 743415 bytes sha256=1c86d0ca4bcd0332139d67dfebe8a4b031533fe92f5808b1dfe49d79e48cc6f8
+13_caption_section_folded_en.png 687638 bytes sha256=190a5b45229cd73c515eb8c5863ca8c1c02615792dfe35caeb79a9230b94d287
 
 ## repo state at capture
-HEAD: e9870b10d66837b97d1052ee2c7651f4cbd3394e
-tracked changes outside docs/evidence/p2/ui13: 7
-worktree diff sha256 (outside docs/evidence/p2/ui13): d728b8ab4246c685ad09714a27b4b3f43224e2a0a93a09cd078d8e934085b253
+HEAD: 9d6aeef67809bf15623046e19ac26592ad3b08d5
+tracked changes outside docs/evidence/p2/ui13: 0
+worktree diff sha256 (outside docs/evidence/p2/ui13): e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

@@ -146,12 +146,49 @@ E2E（`CARGO_JOBS=3 E2E_OUT_DIR=docs/evidence/p2/ui13 bash scripts/e2e-captions-
 - i18n：未新增文案（Key 表不变）；无新设置/环境变量开关/依赖。
 - 备注：E2E 运行时临时 `.media` 符号链接存在，之后删除；`e2e.log` 的 `repo state at capture` 记录了 7 个跟踪改动与工作树 diff sha256。
 
+### 复审修复后（HEAD `9d6aeef`，已合并 main `f0142cc`/core13）
+
+代码修复提交 `9d6aeef` 后的干净代码树（`gates/summary.txt` 头部：HEAD `9d6aeef`，uncommitted files: 3 —— 全在本证据目录内：
+`REPORT.md` 修改与两份 review red/green 日志；跟踪的代码/文档改动 0），`LOG_DIR=docs/evidence/p2/ui13/gates CARGO_JOBS=3 scripts/gates.sh`，10/10 exit 0、`GATES GREEN`：
+
+| 命令 | 退出码 | 日志 |
+| --- | --- | --- |
+| `cargo build --workspace -j 3` | 0（12s） | `gates/build.log` |
+| `cargo test --workspace -j 3` | 0（141s；78 个测试套件：1475 passed / 0 failed / 10 ignored，含 core13 与本次新增测试） | `gates/test.log` |
+| `cargo clippy --workspace --all-targets -j 3 -- -D warnings` | 0 | `gates/clippy.log` |
+| `cargo fmt --all -- --check` | 0 | `gates/fmt.log` |
+| `cargo build -p editroom-app --features evidence -j 3` | 0 | `gates/build-evidence.log` |
+| `cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings` | 0 | `gates/clippy-evidence.log` |
+| `scripts/api-snapshot.sh --check` | 0（合并 main 后重生成：2940 行） | `gates/api-snapshot.log` |
+| `scripts/dup-ledger.py --check` | 0 | `gates/dup-ledger.log` |
+| `scripts/dup-ledger.py --selftest` | 0 | `gates/dup-selftest.log` |
+| `CARGO_JOBS=3 scripts/smoke.sh`（临时 `.media` 符号链接，跑完已删除） | 0 | `gates/smoke.log` |
+
+E2E（`CARGO_JOBS=3 E2E_OUT_DIR=docs/evidence/p2/ui13 bash scripts/e2e-captions-ui.sh`）：exit 0，PASS 13 shots；
+`e2e.log` 头部 `git HEAD: 9d6aeef67809bf15623046e19ac26592ad3b08d5`、`tracked changes outside docs/evidence/p2/ui13: 0`、`lock state: unlocked`；
+en/zh-Hans/ja 均通过、stdout 0 字节，13 张 shots（每张 < 750 KB）sha256 见 `e2e.log`。
+
 ## 6. 残余风险 / 未验证项
 
 - **保守字宽估算（评估后保留）**：`caption_text_hit`/`caption_text_char_hit`/`caption_text_offset_on_line` 与绘制折行继续用 `caption_char_width`（空白 3.4 / ASCII 7.4 / 非 ASCII 12.0 pt），不是实际字形 advance。要换成真实字形测量需在纯几何函数里引入 `Window`/text system（所有几何单测与 `TextInput` 纯逻辑会失去无窗口可测性），且绘制侧是 GPUI Div 文本布局、当前折行/滚动窗口是以该估算为准的模型；改动会把命中、折行、绘制、滚动窗口四处联动，风险大。保留并记录：比例字体下点击/选中位置可偏差几个 pt（与既有 issue 43 口径一致）；内联光标条 1.5 pt 偏移仍不计入命中（≤1.5 pt，既有注释）。双击选词用字符格起点，格内点击稳定；软换行处一个词跨行时按整段字节范围选中。
-- **未聚焦点击几何近似**：未聚焦字段是紧凑单行（`line_clamp(4)`、`min_h(28)`）布局，记录 bounds 与聚焦态 15 pt 行高模型只近似一致（首行位置一致、单行精确；未聚焦多行文本在紧凑布局中的实际行高可能与模型差几 pt）。未聚焦框只处理点击（不武装拖选；拖选仍需在聚焦态）；快速双击第二击依赖聚焦后的新帧或 `caption_text_focus_click_core` 的 stale-frame 选词分支。`--script` 不受影响。
+- **未聚焦点击几何**：未聚焦字段是紧凑 `.line_clamp(4)`（`min_h(28)`）布局：它总是从第 0 条显示行开始画前 4 行，不随光标滚动。命中已改用**从顶部锚定**的窗口（`caption_text_hit_from_top`/`caption_text_char_hit_from_top`，first = 0、最多 `MAX_VISIBLE_LINES` 行）——聚焦 seed 把光标放到末尾后，聚焦态的 `visible_line_window` 会落到最后 4 行，若误用会把 row 0 映射到 `total - 4` 行（复审 P1：7 行文本时 row 0 → 第 3 行）；未聚焦点击和 stale unfocused 帧（含双击选词）都用顶部窗口，单行与 row 0 已精确。仍保留的近似是**行高**：未聚焦紧凑框的实际行高与聚焦态模型 15 pt 可能差几 pt（多行紧凑布局的 row 1..3 纵向位置可能偏差，row 0 与单行不受影响）；未聚焦框只处理点击（不武装拖选；拖选仍需在聚焦态）。`--script` 不受影响。
 - **拖动自动滚动**：滚动由 33 ms tick 驱动（每拍一行，最长 33 ms 一行；不是平滑像素滚动）；指针需移动事件更新保存位置；指针跨过带 `.occlude()` 的控件（分隔条把手）时 root/lanes 监听不更新 `pointer`，tick 会用最后一次位置（停在原地或继续原方向，until move resumes）；松手在窗口外/被遮挡处若收不到 up，drag 会保留到下一次 up/状态清理（与既有 `CaptionText` 一致）。三击选**逻辑行**（以显式换行为界），不是视觉折行段落。
 - **TabStrip**：首帧（`tab_strip_width=None`）仍用 `tab_strip_bounds(..., TITLEBAR_RIGHT_GROUP_ALLOWANCE=400)`；测量失败仍回退 `TAB_MORE_WIDTH=124`（失败不写缓存，下帧重试）。布局宽度只能在 paint 时得到，故首帧/窗口 resize/切到宽度过期的 tab 后仍有 1 帧滞后（已用 `on_next_frame` 在下一帧开始前标脏补画，把原先最长 33 ms 的 tick 等待降为 1 帧；无法同帧计算）。`tab_more_widths` 键依赖固定的 `theme::SANS` 与语言 fallback；若未来 UI 字体运行时可变必须扩展键。测试环境的 `on_next_frame` 回调不会被 TestWindow 的 `run_until_parked` 自动执行（现有测试不依赖它；真实平台帧循环会执行），未在真实窗口重测视觉滞后。
 - **弹层下层 hover**：未改（见 §2.4）：指针悬停在弹层卡片上时，下层控件 `.hover()` 高亮仍可能随几何 hit-test 变化（纯外观，点击/状态不受影响）；这是 GPUI hitbox 模型的限制，`on_mouse_move`+`stop_propagation` 无效，`occlude`/`block_mouse_except_scroll` 会破坏 root move/up 拖动。
 - **真窗口鼠标**：本轮所有新交互由 GPUI `TestWindow` 派发测试 + 纯逻辑测试覆盖；当前会话锁屏且任务明确不做真窗口上屏操作，未在本轮重新做物理鼠标/合成鼠标真窗口复验（Wave 11 `macos-mouse11` 已验证旧的字幕文本框点击/拖选/⇧ 点击与 TabStrip 溢出菜单）。E2E `--script` 无真实鼠标，13 shots 仅证明脚本模式与既有路径未回归。
 - **其它 issue 44 UI 项**：`import_scanned`/`finish_save` 的 `commit_live` 保持原版语义未动；其余 issue 44 条目为媒体/MCP/打包/平台类，不在本路范围。
+
+
+## 7. 复审修复（ACCEPT WITH CHANGES）
+
+复审（HEAD `4c98bc8`）1 P1 + P2 项，均在同一分支修复；同时合并 main（core13，`f0142cc`，含 `docs/issues/README.md` 冲突按双方保留合并、`docs/FULL-PARITY.md` 自动合并）与 `docs/api/PUBLIC-API.md` 重生成。
+
+| 项 | 修复 | 测试 |
+| --- | --- | --- |
+| P1 未聚焦 >4 行文本点击行错位 | `inspector.rs`：`caption_text_visible_line_from(input, y, from_top)`；新增 `caption_text_hit_from_top`/`caption_text_char_hit_from_top`/`caption_text_char_hit_from`（`from_top` 时窗口 `(0, min(lines, MAX_VISIBLE_LINES))`，对应未聚焦 `.line_clamp(4)`）；`content.rs`：`caption_text_focus_click_core` 的未聚焦与 stale-frame 分支都走 `caption_text_select_at_core(..., from_top = true)`，聚焦态保持 `visible_line_window` 不变 | `caption_text_unfocused_click_uses_the_top_of_the_clamped_multiline_field`（7 行文本，真实 TestWindow：row 0 单击光标在 line 0 起点；row 0 双击选中 `beta`）；`caption_text_focus_and_focused_click_cores_guard_bounds_and_geometry`（未聚焦 seed 光标在末尾后双击仍选 row 0 的 `beta`）；`caption_text_hit_from_top_uses_the_unfocused_clamped_window`（纯几何：聚焦窗口 row 0=line 3 vs 顶部窗口 row 0=line 0、row 1=line 1、`beta` 格=byte 6） |
+| P2-1 tick 无焦点保护 / 失焦后 drag 残留 | `content.rs`：`tick_caption_text_autoscroll` 增加 `text_focus != CaptionText` 守卫；`set_text_focus_core` 离开 CaptionText 时（commit 后）清除 `DragState::CaptionText` | `caption_text_autoscroll_stops_when_focus_leaves_and_clears_the_drag`（失焦清 drag 且 tick 不动；即使 drag 残留而 focus 丢失，tick 也不动光标） |
+| P2-2 stale-frame 分支无 `point_in` 守卫 | `content.rs`：`caption_text_focus_click_core` 在换算偏移前 `point_in(bounds, ...)`，miss 时返回 `!already_focused`（未聚焦首击已聚焦、光标留在末尾；已聚焦 stale 分支不动选区）；`caption_text_focused_click_core` 同样 `point_in` 守卫 | 同上 core 测试：bounds 外 `(10,10)` 的双击/三击/focused 双击都被忽略，选区不变 |
+| P2-3 快速双击 1 帧竞态 | `content.rs`：新增 `on_caption_text_focused_click`/`caption_text_focused_click_core`，聚焦字段的 `.on_click` 由 `UiAction::Focus` action 改为该 listener：单击不做（mouse-down 已处理），`click_count >= 2` 且点在记录 bounds 内时用**聚焦态**窗口补做选词/选行（覆盖第二击 down 在旧未聚焦帧、click 落在新聚焦 hitbox 的竞态；旧 Focus action 只早退）；未 seed 时仍走 `focus_caption_text_core`（旧 Focus 语义） | 同上 core 测试：`caption_text_focused_click_core` 单击返回 false 不改选区，双击在 `hello world` 的 `world` 格选中 `world`；既有 `caption_text_field_mouse_click_drag_and_shift_click_selects`、`caption_text_double_click_selects_words_and_triple_click_selects_the_line` 回归通过 |
+| 红→绿 | 临时把 `caption_text_hit_from_top`/`caption_text_char_hit_from_top` 改回聚焦窗口：3 个新测试失败（`review-p1-red.log`，exit 101）；恢复后 `caption_text_` 16 passed（`review-p1-green.log`，exit 0） | `red-green/review-p1-red.log` / `review-p1-green.log` |
+
+复审修复后的完整门禁与 E2E 结果见下方「§5 门禁与 E2E（复审修复后）」。

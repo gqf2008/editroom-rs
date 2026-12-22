@@ -1,0 +1,25 @@
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui13/crates/editroom-app)
+    Finished `test` profile [optimized + debuginfo] target(s) in 5.09s
+     Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba/debug/build/editroom-app/3e4ff4b9f1910bc5/out/editroom_app-3e4ff4b9f1910bc5)
+
+running 16 tests
+test content::tests::caption_text_autoscroll_is_wired_into_the_tick_loop ... ok
+test content::tests::caption_text_focus_and_focused_click_cores_guard_bounds_and_geometry ... ok
+test content::tests::caption_text_autoscroll_stops_when_focus_leaves_and_clears_the_drag ... ok
+test content::tests::caption_text_focus_click_core_handles_stale_frames_and_script_mode ... ok
+test content::tests::caption_text_field_cursor_selection_clipboard_and_newlines ... ok
+test content::tests::caption_text_typing_is_live_commits_on_enter_and_rolls_back_on_escape ... ok
+test inspector::tests::caption_text_char_and_word_hit_pick_the_character_cell_under_the_pointer ... ok
+test inspector::tests::caption_text_hit_from_top_uses_the_unfocused_clamped_window ... ok
+test inspector::tests::caption_text_hit_maps_clicks_through_wrap_scroll_and_utf8 ... ok
+test content::tests::caption_text_edit_and_style_edits_stay_separate_undo_steps ... ok
+test content::tests::caption_text_script_mode_click_only_focuses_at_the_end ... ok
+test content::tests::caption_text_unfocused_click_focuses_and_places_the_cursor_at_the_click ... ok
+test content::tests::caption_text_drag_past_the_field_autoscrolls_the_visible_lines ... ok
+test content::tests::caption_text_unfocused_click_uses_the_top_of_the_clamped_multiline_field ... ok
+test content::tests::caption_text_double_click_selects_words_and_triple_click_selects_the_line ... ok
+test content::tests::caption_text_field_mouse_click_drag_and_shift_click_selects ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 312 filtered out; finished in 0.02s
+
+caption_text_EXIT=0
