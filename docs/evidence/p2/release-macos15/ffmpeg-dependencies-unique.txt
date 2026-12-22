@@ -1,0 +1,17 @@
+/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox
+/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
+/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia
+/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo
+/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox
+/usr/lib/libc++.1.dylib
+/usr/lib/libSystem.B.dylib
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavdevice.62.dylib
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.11.dylib
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib

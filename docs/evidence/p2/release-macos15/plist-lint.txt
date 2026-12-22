@@ -1,0 +1,1 @@
+/Volumes/DataExt/tmp/cargo-targets/release-macos15-44eef896/dist/Editroom.app/Contents/Info.plist: OK

@@ -1,0 +1,44 @@
+
+== Contents/Frameworks/libavcodec.62.dylib ==
+CodeDirectory v=20500 size=25273 flags=0x10000(runtime) hashes=784+2 location=embedded
+Timestamp=Dec 22, 2026 at 19:11:45
+
+== Contents/Frameworks/libavdevice.62.dylib ==
+CodeDirectory v=20500 size=282 flags=0x10000(runtime) hashes=3+2 location=embedded
+Timestamp=Dec 22, 2026 at 19:11:45
+
+== Contents/Frameworks/libavfilter.11.dylib ==
+CodeDirectory v=20500 size=7770 flags=0x10000(runtime) hashes=237+2 location=embedded
+Timestamp=Dec 22, 2026 at 19:11:47
+
+== Contents/Frameworks/libavformat.62.dylib ==
+CodeDirectory v=20500 size=5178 flags=0x10000(runtime) hashes=156+2 location=embedded
+Timestamp=Dec 22, 2026 at 19:11:48
+
+== Contents/Frameworks/libavutil.60.dylib ==
+CodeDirectory v=20500 size=1592 flags=0x10000(runtime) hashes=44+2 location=embedded
+Timestamp=Dec 22, 2026 at 19:11:48
+
+== Contents/Frameworks/libopenh264.8.dylib ==
+CodeDirectory v=20500 size=2487 flags=0x10000(runtime) hashes=72+2 location=embedded
+Timestamp=Dec 22, 2026 at 19:11:52
+
+== Contents/Frameworks/libswresample.6.dylib ==
+CodeDirectory v=20500 size=411 flags=0x10000(runtime) hashes=7+2 location=embedded
+Timestamp=Dec 22, 2026 at 19:11:53
+
+== Contents/Frameworks/libswscale.9.dylib ==
+CodeDirectory v=20500 size=2456 flags=0x10000(runtime) hashes=71+2 location=embedded
+Timestamp=Dec 22, 2026 at 19:11:54
+
+== Contents/MacOS/ffmpeg ==
+CodeDirectory v=20500 size=1010 flags=0x10000(runtime) hashes=26+2 location=embedded
+Timestamp=Dec 22, 2026 at 19:11:54
+
+== Contents/MacOS/ffprobe ==
+CodeDirectory v=20500 size=627 flags=0x10000(runtime) hashes=14+2 location=embedded
+Timestamp=Dec 22, 2026 at 19:11:55
+
+== Contents/MacOS/editroom-app ==
+CodeDirectory v=20500 size=59202 flags=0x10000(runtime) hashes=1843+3 location=embedded
+Timestamp=Dec 22, 2026 at 19:11:56

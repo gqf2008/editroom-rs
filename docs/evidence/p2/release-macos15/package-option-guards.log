@@ -1,0 +1,234 @@
+--ffmpeg-prefix without value: rc=2
+package-macos: --ffmpeg-prefix requires a non-empty value
+# Builds a self-contained Editroom.app and DMG on the external target disk.
+# The app carries an LGPL-only FFmpeg, ffmpeg/ffprobe and every non-system
+# dylib they need. No Homebrew installation or shell setup is needed at run
+# time. This script DOES NOT notarize or upload anything.
+#
+#   scripts/package-macos.sh --ffmpeg-prefix /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64
+#   CARGO_JOBS=3 scripts/package-macos.sh --ffmpeg-prefix <prefix> \
+#     --sign-identity 'Developer ID Application: …' --verify-media /path/to/clip.mp4
+#
+# Options (command-line form is preferred for build configuration):
+#   --ffmpeg-prefix DIR  prefix made by scripts/build-ffmpeg-lgpl.sh (required;
+#                        FFMPEG_PREFIX is the environment-variable fallback)
+#   --sign-identity ID   Developer ID identity for hardened-runtime signatures
+#                        with secure timestamps (CODESIGN_IDENTITY is the
+#                        fallback; default ad-hoc). If this signing fails the
+#                        whole bundle is safely re-signed ad-hoc and the result
+#                        is reported as ad-hoc, never as Developer ID signed.
+#   --verify-media FILE  run the packaged app in `env -i` with a temporary HOME,
+#                        import+append+export this fixture, require empty stdout,
+#                        and probe the result with the bundled ffprobe
+#
+# Outputs under $CARGO_TARGET_DIR/dist:
+#   Editroom.app/
+#   Editroom-<version>-macos-<arch>.dmg
+#   otool-bundle.txt, rpath-bundle.txt, ffmpeg-buildconf.txt,
+#   codesign-verify.txt, signature-mode.txt and optional verify-clean/
+#
+# locate_ffmpeg() checks the program's own directory first, so ffmpeg and
+# ffprobe live in Contents/MacOS. All FFmpeg and OpenH264 dylibs live in
+# Contents/Frameworks and are referenced only as @rpath/<basename>. Both the
+# app and CLIs have LC_RPATH=@executable_path/../Frameworks; bundled dylibs
+# have LC_RPATH=@loader_path. System frameworks and /usr/lib libraries remain
+# external, as provided by macOS.
+#
+# LGPL notices and corresponding-source URLs come from the FFmpeg prefix's
+# share/doc/ffmpeg directory. They are installed before signing. No notarytool
+# submission, stapling, tag, push or release is performed.
+--ffmpeg-prefix empty value: rc=2
+package-macos: --ffmpeg-prefix requires a non-empty value
+# Builds a self-contained Editroom.app and DMG on the external target disk.
+# The app carries an LGPL-only FFmpeg, ffmpeg/ffprobe and every non-system
+# dylib they need. No Homebrew installation or shell setup is needed at run
+# time. This script DOES NOT notarize or upload anything.
+#
+#   scripts/package-macos.sh --ffmpeg-prefix /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64
+#   CARGO_JOBS=3 scripts/package-macos.sh --ffmpeg-prefix <prefix> \
+#     --sign-identity 'Developer ID Application: …' --verify-media /path/to/clip.mp4
+#
+# Options (command-line form is preferred for build configuration):
+#   --ffmpeg-prefix DIR  prefix made by scripts/build-ffmpeg-lgpl.sh (required;
+#                        FFMPEG_PREFIX is the environment-variable fallback)
+#   --sign-identity ID   Developer ID identity for hardened-runtime signatures
+#                        with secure timestamps (CODESIGN_IDENTITY is the
+#                        fallback; default ad-hoc). If this signing fails the
+#                        whole bundle is safely re-signed ad-hoc and the result
+#                        is reported as ad-hoc, never as Developer ID signed.
+#   --verify-media FILE  run the packaged app in `env -i` with a temporary HOME,
+#                        import+append+export this fixture, require empty stdout,
+#                        and probe the result with the bundled ffprobe
+#
+# Outputs under $CARGO_TARGET_DIR/dist:
+#   Editroom.app/
+#   Editroom-<version>-macos-<arch>.dmg
+#   otool-bundle.txt, rpath-bundle.txt, ffmpeg-buildconf.txt,
+#   codesign-verify.txt, signature-mode.txt and optional verify-clean/
+#
+# locate_ffmpeg() checks the program's own directory first, so ffmpeg and
+# ffprobe live in Contents/MacOS. All FFmpeg and OpenH264 dylibs live in
+# Contents/Frameworks and are referenced only as @rpath/<basename>. Both the
+# app and CLIs have LC_RPATH=@executable_path/../Frameworks; bundled dylibs
+# have LC_RPATH=@loader_path. System frameworks and /usr/lib libraries remain
+# external, as provided by macOS.
+#
+# LGPL notices and corresponding-source URLs come from the FFmpeg prefix's
+# share/doc/ffmpeg directory. They are installed before signing. No notarytool
+# submission, stapling, tag, push or release is performed.
+--sign-identity without value: rc=2
+package-macos: --sign-identity requires a non-empty value
+# Builds a self-contained Editroom.app and DMG on the external target disk.
+# The app carries an LGPL-only FFmpeg, ffmpeg/ffprobe and every non-system
+# dylib they need. No Homebrew installation or shell setup is needed at run
+# time. This script DOES NOT notarize or upload anything.
+#
+#   scripts/package-macos.sh --ffmpeg-prefix /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64
+#   CARGO_JOBS=3 scripts/package-macos.sh --ffmpeg-prefix <prefix> \
+#     --sign-identity 'Developer ID Application: …' --verify-media /path/to/clip.mp4
+#
+# Options (command-line form is preferred for build configuration):
+#   --ffmpeg-prefix DIR  prefix made by scripts/build-ffmpeg-lgpl.sh (required;
+#                        FFMPEG_PREFIX is the environment-variable fallback)
+#   --sign-identity ID   Developer ID identity for hardened-runtime signatures
+#                        with secure timestamps (CODESIGN_IDENTITY is the
+#                        fallback; default ad-hoc). If this signing fails the
+#                        whole bundle is safely re-signed ad-hoc and the result
+#                        is reported as ad-hoc, never as Developer ID signed.
+#   --verify-media FILE  run the packaged app in `env -i` with a temporary HOME,
+#                        import+append+export this fixture, require empty stdout,
+#                        and probe the result with the bundled ffprobe
+#
+# Outputs under $CARGO_TARGET_DIR/dist:
+#   Editroom.app/
+#   Editroom-<version>-macos-<arch>.dmg
+#   otool-bundle.txt, rpath-bundle.txt, ffmpeg-buildconf.txt,
+#   codesign-verify.txt, signature-mode.txt and optional verify-clean/
+#
+# locate_ffmpeg() checks the program's own directory first, so ffmpeg and
+# ffprobe live in Contents/MacOS. All FFmpeg and OpenH264 dylibs live in
+# Contents/Frameworks and are referenced only as @rpath/<basename>. Both the
+# app and CLIs have LC_RPATH=@executable_path/../Frameworks; bundled dylibs
+# have LC_RPATH=@loader_path. System frameworks and /usr/lib libraries remain
+# external, as provided by macOS.
+#
+# LGPL notices and corresponding-source URLs come from the FFmpeg prefix's
+# share/doc/ffmpeg directory. They are installed before signing. No notarytool
+# submission, stapling, tag, push or release is performed.
+--sign-identity empty value: rc=2
+package-macos: --sign-identity requires a non-empty value
+# Builds a self-contained Editroom.app and DMG on the external target disk.
+# The app carries an LGPL-only FFmpeg, ffmpeg/ffprobe and every non-system
+# dylib they need. No Homebrew installation or shell setup is needed at run
+# time. This script DOES NOT notarize or upload anything.
+#
+#   scripts/package-macos.sh --ffmpeg-prefix /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64
+#   CARGO_JOBS=3 scripts/package-macos.sh --ffmpeg-prefix <prefix> \
+#     --sign-identity 'Developer ID Application: …' --verify-media /path/to/clip.mp4
+#
+# Options (command-line form is preferred for build configuration):
+#   --ffmpeg-prefix DIR  prefix made by scripts/build-ffmpeg-lgpl.sh (required;
+#                        FFMPEG_PREFIX is the environment-variable fallback)
+#   --sign-identity ID   Developer ID identity for hardened-runtime signatures
+#                        with secure timestamps (CODESIGN_IDENTITY is the
+#                        fallback; default ad-hoc). If this signing fails the
+#                        whole bundle is safely re-signed ad-hoc and the result
+#                        is reported as ad-hoc, never as Developer ID signed.
+#   --verify-media FILE  run the packaged app in `env -i` with a temporary HOME,
+#                        import+append+export this fixture, require empty stdout,
+#                        and probe the result with the bundled ffprobe
+#
+# Outputs under $CARGO_TARGET_DIR/dist:
+#   Editroom.app/
+#   Editroom-<version>-macos-<arch>.dmg
+#   otool-bundle.txt, rpath-bundle.txt, ffmpeg-buildconf.txt,
+#   codesign-verify.txt, signature-mode.txt and optional verify-clean/
+#
+# locate_ffmpeg() checks the program's own directory first, so ffmpeg and
+# ffprobe live in Contents/MacOS. All FFmpeg and OpenH264 dylibs live in
+# Contents/Frameworks and are referenced only as @rpath/<basename>. Both the
+# app and CLIs have LC_RPATH=@executable_path/../Frameworks; bundled dylibs
+# have LC_RPATH=@loader_path. System frameworks and /usr/lib libraries remain
+# external, as provided by macOS.
+#
+# LGPL notices and corresponding-source URLs come from the FFmpeg prefix's
+# share/doc/ffmpeg directory. They are installed before signing. No notarytool
+# submission, stapling, tag, push or release is performed.
+--verify-media without value: rc=2
+package-macos: --verify-media requires a non-empty value
+# Builds a self-contained Editroom.app and DMG on the external target disk.
+# The app carries an LGPL-only FFmpeg, ffmpeg/ffprobe and every non-system
+# dylib they need. No Homebrew installation or shell setup is needed at run
+# time. This script DOES NOT notarize or upload anything.
+#
+#   scripts/package-macos.sh --ffmpeg-prefix /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64
+#   CARGO_JOBS=3 scripts/package-macos.sh --ffmpeg-prefix <prefix> \
+#     --sign-identity 'Developer ID Application: …' --verify-media /path/to/clip.mp4
+#
+# Options (command-line form is preferred for build configuration):
+#   --ffmpeg-prefix DIR  prefix made by scripts/build-ffmpeg-lgpl.sh (required;
+#                        FFMPEG_PREFIX is the environment-variable fallback)
+#   --sign-identity ID   Developer ID identity for hardened-runtime signatures
+#                        with secure timestamps (CODESIGN_IDENTITY is the
+#                        fallback; default ad-hoc). If this signing fails the
+#                        whole bundle is safely re-signed ad-hoc and the result
+#                        is reported as ad-hoc, never as Developer ID signed.
+#   --verify-media FILE  run the packaged app in `env -i` with a temporary HOME,
+#                        import+append+export this fixture, require empty stdout,
+#                        and probe the result with the bundled ffprobe
+#
+# Outputs under $CARGO_TARGET_DIR/dist:
+#   Editroom.app/
+#   Editroom-<version>-macos-<arch>.dmg
+#   otool-bundle.txt, rpath-bundle.txt, ffmpeg-buildconf.txt,
+#   codesign-verify.txt, signature-mode.txt and optional verify-clean/
+#
+# locate_ffmpeg() checks the program's own directory first, so ffmpeg and
+# ffprobe live in Contents/MacOS. All FFmpeg and OpenH264 dylibs live in
+# Contents/Frameworks and are referenced only as @rpath/<basename>. Both the
+# app and CLIs have LC_RPATH=@executable_path/../Frameworks; bundled dylibs
+# have LC_RPATH=@loader_path. System frameworks and /usr/lib libraries remain
+# external, as provided by macOS.
+#
+# LGPL notices and corresponding-source URLs come from the FFmpeg prefix's
+# share/doc/ffmpeg directory. They are installed before signing. No notarytool
+# submission, stapling, tag, push or release is performed.
+--verify-media empty value: rc=2
+package-macos: --verify-media requires a non-empty value
+# Builds a self-contained Editroom.app and DMG on the external target disk.
+# The app carries an LGPL-only FFmpeg, ffmpeg/ffprobe and every non-system
+# dylib they need. No Homebrew installation or shell setup is needed at run
+# time. This script DOES NOT notarize or upload anything.
+#
+#   scripts/package-macos.sh --ffmpeg-prefix /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64
+#   CARGO_JOBS=3 scripts/package-macos.sh --ffmpeg-prefix <prefix> \
+#     --sign-identity 'Developer ID Application: …' --verify-media /path/to/clip.mp4
+#
+# Options (command-line form is preferred for build configuration):
+#   --ffmpeg-prefix DIR  prefix made by scripts/build-ffmpeg-lgpl.sh (required;
+#                        FFMPEG_PREFIX is the environment-variable fallback)
+#   --sign-identity ID   Developer ID identity for hardened-runtime signatures
+#                        with secure timestamps (CODESIGN_IDENTITY is the
+#                        fallback; default ad-hoc). If this signing fails the
+#                        whole bundle is safely re-signed ad-hoc and the result
+#                        is reported as ad-hoc, never as Developer ID signed.
+#   --verify-media FILE  run the packaged app in `env -i` with a temporary HOME,
+#                        import+append+export this fixture, require empty stdout,
+#                        and probe the result with the bundled ffprobe
+#
+# Outputs under $CARGO_TARGET_DIR/dist:
+#   Editroom.app/
+#   Editroom-<version>-macos-<arch>.dmg
+#   otool-bundle.txt, rpath-bundle.txt, ffmpeg-buildconf.txt,
+#   codesign-verify.txt, signature-mode.txt and optional verify-clean/
+#
+# locate_ffmpeg() checks the program's own directory first, so ffmpeg and
+# ffprobe live in Contents/MacOS. All FFmpeg and OpenH264 dylibs live in
+# Contents/Frameworks and are referenced only as @rpath/<basename>. Both the
+# app and CLIs have LC_RPATH=@executable_path/../Frameworks; bundled dylibs
+# have LC_RPATH=@loader_path. System frameworks and /usr/lib libraries remain
+# external, as provided by macOS.
+#
+# LGPL notices and corresponding-source URLs come from the FFmpeg prefix's
+# share/doc/ffmpeg directory. They are installed before signing. No notarytool
+# submission, stapling, tag, push or release is performed.

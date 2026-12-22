@@ -8,7 +8,7 @@
 
 | 平台 | 构建 | 测试 | clippy / fmt | 开窗 / 冒烟 | 打包 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- |
-| **macOS**（Apple M4，Darwin 27.2.0，Rust 1.100.0，FFmpeg 8.1） | ✅ 已验证 | ✅ 已验证 | ✅ 已验证 | ✅ `scripts/smoke.sh` 离屏渲染（P1 + P2 重跑） | ✅ `scripts/package-macos.sh` 本机跑通（ad-hoc DMG） | 基线平台 |
+| **macOS**（Apple M4，Darwin 27.2.0，Rust 1.100.0，FFmpeg 8.1） | ✅ 已验证 | ✅ 已验证 | ✅ 已验证 | ✅ `scripts/smoke.sh` 离屏渲染（P1 + P2 重跑） | ✅ 自包含 LGPL FFmpeg 8.1.4 app/DMG；Developer ID hardened runtime（未公证） | 基线平台 |
 | **Linux**（colima VM + Ubuntu 24.04 arm64 容器，Rust 1.100.0，自建 FFmpeg 8.1.4 LGPL，2026-12-19 Wave 4 续做） | ✅ 已验证（setup 见 §1.5/§1.6；`ldd` 无 x264/x265） | ✅ **1034 passed / 0 failed**（最终 HEAD `faf8d16` run4，完整 8 门禁全 0，1m19.5s；早前 `38a3a87` run2 为 1009 passed；virtiofs 大小写折叠卷上的 `paths_equal_is_case_sensitive_on_linux` 改为打印原因跳过，ext4 上仍 1 passed） | ✅ fmt / clippy / clippy-evidence | ✅ `scripts/smoke.sh` 在 Linux 走 X server 抓新出现的应用窗口 id（Xvfb 下 `YMAX=235 YAVG=64.1074`；不再抓根窗口）；Wayland：headless cage + grim 截图非空白（1280×720，`YMAX=235`），headless weston 无 `wl_seat` GPUI panic | ✅ `package-linux.sh`：AppDir + `Editroom-0.1.0-linux-aarch64.tar.gz`（`38a3a87` 轮 74,565,945 B；`faf8d16` 轮 74,607,580 B）+ LGPL ffmpeg CLI 捆绑（GPL 前缀 fail-closed 拒绝）+ 校验 + 校验（ldd 无缺失、AppRun 无头导出、Xvfb 窗口非空白）；AppImage 未产出（无 `appimagetool`） | 见 §1.6，证据 `docs/evidence/p2/wave4-platform/` |
 | **Linux**（Ubuntu 22.04 真机，Rust 1.100.0，FFmpeg CLI 4.4.2） | ❌ 缺系统开发库（`ffmpeg-sys-next` 找不到 `libavutil.pc`） | ❌ 同构建；`editroom-project` 58 个测试 ✅ | fmt ✅；clippy ❌（`alsa-sys` 找不到 `alsa.pc`） | ❌ 构建失败，未到 Xvfb | ⚠ 脚本在 172 上跑到 `cargo build` 失败（exit 101），未产出 AppDir | 环境阻塞，见 §1 |
 | **Windows**（`x86_64-pc-windows-msvc` / 交叉 `x86_64-pc-windows-gnu`） | ⚠ 仅配置/交叉 check（`cargo metadata`；`editroom-project`、`editroom-audio`、`editroom-settings` 的 windows-gnu `cargo check` ✅；另用临时交叉检查 crate 对改动的 `sysinfo.rs`/`util.rs`/`history.rs`/`ffmpeg.rs`/整个 `editroom-analysis` 做了 windows-gnu `cargo check` ✅；`editroom-app` 仍停缺 Windows FFmpeg 前缀；见 §2.4/§2.5） | ❌ 未验证（**未在 Windows 实机验证**） | ❌ 未验证 | ❌ 未验证 | ⚠ `package-windows.ps1` 已补严格自包含预检、全部 FFmpeg bin DLL/CLI、许可/NOTICE、SHA256 清单；仍是未运行草稿，实机清单见 `docs/WINDOWS-VALIDATION.md` | 见 §2（**全部未在 Windows 实机验证**） |
@@ -267,34 +267,66 @@ sudo apt-get install -y \
 
 ## 3. 打包
 
-### 3.1 macOS：`scripts/package-macos.sh`（已实际运行）
+### 3.1 macOS：自包含 LGPL FFmpeg + Developer ID 签名（未公证）
 
 ```bash
-scripts/package-macos.sh                         # CARGO_JOBS 默认 4，target 由 scripts/lib/target-dir.sh 选外盘
-CARGO_JOBS=4 scripts/package-macos.sh
+# 1. 固定版本源码、自建 LGPL-only 共享库与 ffmpeg/ffprobe（外盘）。
+scripts/build-ffmpeg-lgpl.sh   --prefix /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64 --jobs 3
+
+# 2. 用同一前缀编译并打包；签名身份由调用者从本机钥匙串选择，不入库。
+CARGO_JOBS=3 scripts/package-macos.sh   --ffmpeg-prefix /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64   --sign-identity "$MACOS_DEVELOPER_ID_APPLICATION"   --verify-media /absolute/path/to/clip-a.mp4
 ```
 
-流程：`cargo build --release -p editroom-app -j "${CARGO_JOBS:-4}"` → 组装 `Editroom.app`
-（`Contents/MacOS/editroom-app`、`Contents/Info.plist`（bundle id `io.editroomrs.Editroom`，版本取自
-`Cargo.toml`，`CFBundleIconFile=AppIcon`）、`PkgInfo`、`Contents/Resources/AppIcon.icns`——由
-`crates/editroom-app/assets/app-icon/AppIcon.appiconset/` 的 10 张 PNG 经 `iconutil -c icns` 生成，需要
-`Contents/Resources` 先于 Info.plist/签名就位）→ `codesign --force --sign -`（ad-hoc）+ `codesign --verify --deep --strict` →
-`hdiutil create -volname "Editroom <ver>" -srcfolder <stage> -format UDZO` 生成 DMG（含 `Applications` 软链）到
-`$CARGO_TARGET_DIR/dist/` → 打印 app/DMG 路径、字节数与 sha256。退出码直接用各命令自身的（无管道）。
+`build-ffmpeg-lgpl.sh` 还支持 `--version`、`--source-dir`、`--openh264-source-dir`、
+`--ffmpeg-sha256` 与 `--jobs`。默认源码为 FFmpeg **8.1.4**（ffmpeg.org，tarball SHA-256
+`8155bdaf…0f04bac`）和 OpenH264 **2.7.0**（Cisco 上游，tarball SHA-256 `5178775c…54924d`）；
+下载、中间源码、构建日志和安装前缀都在外盘。configure 显式禁用 GPL / nonfree / version3、静态库、
+文档、debug 与列出的 GPL/nonfree 编码器，`--disable-autodetect` 阻断 Homebrew 第三方库自动探测；
+唯一显式第三方库是 BSD 许可的 OpenH264，另启用 Apple VideoToolbox / AudioToolbox。
+OpenH264 与 FFmpeg 都以 `MACOSX_DEPLOYMENT_TARGET=13.0`、
+`-mmacosx-version-min=13.0` 构建（CFLAGS/CXXFLAGS/LDFLAGS 与 FFmpeg extra flags），安装后逐个检查
+`ffmpeg`/`ffprobe`/共享库的 `LC_BUILD_VERSION minos` 必须为 13.0；构建后保存
+`ffmpeg -buildconf`、`-version`、编码器列表、依赖与 minos 记录，并安装上游 LGPL、
+FFmpeg LICENSE、OpenH264 LICENSE 和带源码 URL/SHA-256 的 `FFmpeg-NOTICE.txt`。
 
-本次实测（2026-12-18，`docs/evidence/p2/platform/macos-package.log`）：
+`package-macos.sh` 的 `--ffmpeg-prefix` 是必需的构建参数（`FFMPEG_PREFIX` 仅作环境回退），防止无参数时
+又捡回 Homebrew。脚本以该前缀设置 `FFMPEG_DIR` 与受限的 pkg-config 搜索路径，构建 release app，然后：
 
-- release 构建 2m 08s（`-j 4`）；`Editroom.app` 约 18M，可执行文件 18,663,440 字节。
-- DMG：`/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom-0.1.0-macos-arm64.dmg`，
-  **6,955,748 字节（6.6M）**，sha256
-  `6e7fa3b084b8c4c60adb452ac2bcc1a8ece938d852b642ba27f8c92f4c7949a4`；`hdiutil verify` 通过；挂载后
-  `codesign --verify --deep --strict` 退出码 0（`Signature=adhoc`，`TeamIdentifier=not set`）；`plutil -lint` OK。
-- 运行冒烟：DMG 外解出的 `Editroom.app/Contents/MacOS/editroom-app --new --import .media/clip-a.mp4 --append --export out.mp4`
-  退出码 0，stdout 0 字节，导出 `h264 1280x720 + aac 12.0s`、424,162 字节。
-- **限制（不要当作发布包）**：签名是 ad-hoc，未做 Developer ID / 公证；
-  `otool -L` 显示链接的是构建机 Homebrew FFmpeg（`/opt/homebrew/opt/ffmpeg/lib/libav*`，**GPL 构建**），
-  按 `ARCHITECTURE.md §8` 发布包必须换成本仓库自建的 LGPL-only FFmpeg（并解决动态库打包/`@rpath`）；
-  未验证打包后的窗口 GUI 截图（只跑了 headless `--export`）。DMG 留在外盘 target 目录，不入库。
+1. 把 `ffmpeg`/`ffprobe` 放到 `Contents/MacOS/`（已核对 `editroom-export/src/ffmpeg.rs` 的
+   `locate_ffmpeg()` 首先查主程序旁，`ffprobe` 也取同目录）；递归 `otool -L` 收集该前缀下的
+   `libavcodec/libavformat/libavutil/libswscale/libswresample/libavfilter/libavdevice` 及 OpenH264
+   到 `Contents/Frameworks/`。任何其它非 `/usr/lib`、`/System/Library` 的绝对依赖都 fail-closed。
+2. 将库 id 和依赖改成 `@rpath/<basename>`，主程序与 CLI 加
+   `LC_RPATH=@executable_path/../Frameworks`，dylib 加 `@loader_path`；保存最终 `otool` 和 rpath 记录。
+3. 在签名前放好图标、Info.plist、仓库根 `LICENSE`、AppIcon `LICENSE-Editroom.txt` 与
+   `Contents/Resources/FFmpeg/` 许可/源码说明；缺任一强制文件或 OpenH264 许可就失败。
+   主程序通过链接参数也从 11.0 改到 13.0，并逐个断言所有捆绑 Mach-O 的 minos 等于
+   Info.plist 的 `LSMinimumSystemVersion=13.0`（有更新的就直接失败）。按
+   dylib → CLI → app 的顺序用调用者给定 Developer ID 做 hardened runtime + secure timestamp 签名；
+   任一签名失败会把**整个包**一致回退 ad-hoc 并写明，随后必须
+   `codesign --verify --deep --strict` 通过。
+4. 可选 `--verify-media` 用 `env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=<临时目录>` 执行包内 app 的
+   `--new --import <fixture> --append --export out.mp4`，要求 stdout 为空，再用包内 ffprobe 验证视频流。
+   DMG 在 `$CARGO_TARGET_DIR/dist/`，创建后必须 `hdiutil verify`，并打印字节数与 SHA-256。
+   脚本不会调用 notarytool、staple、推送、打 tag 或发布。
+
+评审修订后的干净树（`b020e4c`）重跑：app 52 MiB（`du -sk` 53,508 KiB），DMG **25,138,687 字节**，
+SHA-256 `c73c4b10bca3183271871ffaa4bd58d1d38186fe60eb4be4444cae71a5fc210c`；`hdiutil verify` VALID。
+Info.plist 的 min 为 13.0，主程序/CLI/8 个 dylib 共 **11/11** Mach-O 实测 `minos=13.0`；
+`Resources/LICENSE`、`LICENSE-Editroom.txt` 与 OpenH264 BSD 许可均非空且在签名前。
+`codesign --verify --deep --strict` rc 0，CodeDirectory 含 `runtime` 且有 secure timestamp（19:11:56）；
+`spctl -a -vv` rc **3 / Unnotarized Developer ID**（如实保留，未声称公证）。
+`scripts/package-macos.sh --selftest` 的参数缺值/空值负向测试通过，GPL 前缀与缺 OpenH264 许可也按预期失败。隔离导出 rc 0、stdout 0 B，
+包内 OpenH264 与 VideoToolbox 各编码 1 秒/30 帧成功；解锁会话中包内 app 真窗口完成解码绘制。
+完整命令、原始 `otool` / buildconf / codesign / spctl / DMG / 导出与窗口证据见
+[`docs/evidence/p2/release-macos15/REPORT.md`](evidence/p2/release-macos15/REPORT.md)。
+**边界**：这是本机 arm64 上的自包含包；Developer ID 签名不等于公证。隔离环境仍在同一台开发机，
+不能替代一台从未安装 Homebrew 的实体 Mac；未做 x86_64 包、Linux/Windows 改动或对外发布。
+
+后续手工公证（**本轮未执行；须 Owner 逐次授权**）可在凭据已由人类配置到钥匙串 profile 后，
+对实际 DMG 依次运行：`xcrun notarytool submit "$dmg" --keychain-profile "sqb-private" --wait`、
+`xcrun stapler staple "$dmg"`、`xcrun stapler validate "$dmg"`；再对挂载出来的 app 做 `spctl -a -vv`。
+凭据只从钥匙串读取，不写进脚本、命令行或日志。
 
 ### 3.2 Linux：`scripts/package-linux.sh` + AppImage
 
@@ -433,12 +465,19 @@ MP4/WAV 导出，并保存日志、截图与结果模板。逐项步骤见
   双击开窗、图标、导入/预览/MP4/WAV 导出与 GPL 负向夹具全部按 `docs/WINDOWS-VALIDATION.md` 待执行；
   `GetProcessTimes` FFI、`taskkill /T /F`、`%USERPROFILE%`/`%LOCALAPPDATA%` 路径只有 windows-gnu
   `cargo check` 与宿主机单测。
+  `package-windows.ps1` 从未运行（本机也没有 `pwsh`，仅文本静态审阅）；自包含包的干净机器 DLL 解析、
+  双击开窗、图标、导入/预览/MP4/WAV 导出与 GPL 负向夹具全部按 `docs/WINDOWS-VALIDATION.md` 待执行；
+  `GetProcessTimes` FFI、`taskkill /T /F`、`%USERPROFILE%`/`%LOCALAPPDATA%` 路径只有 windows-gnu
+  `cargo check` 与宿主机单测。
 - macOS：打包产物的 GUI 窗口显示（只有 headless 导出冒烟）；发布所需的 LGPL FFmpeg 与公证未做；
+- macOS：自包含包已在同机 `env -i` 下完成 headless 导出、两种 H.264 编码与真窗口解码；
+  **未公证**（spctl 为 Unnotarized Developer ID），未在从未安装 Homebrew 的实体 Mac 或 x86_64 上验证；
+  FFmpeg/OpenH264/图标的许可与源码提供文本已随包，macOS 13+（minos=13.0）为声明最低版本但只在 macOS 27.2.1 arm64 上验证；
   外部终止钩子的问题见 §3.5（Dock 图标 Quit / 注销 / 关机的字面路径未执行，只验证了同一 AppleEvent 的
   `NSRunningApplication.terminate()`；外部终止下未命名工程 Save As 与多标签逐个 Save 未真窗口覆盖）。
 - 应用图标：Linux 打包换成真实图标后未在容器重跑；Wayland 的窗口图标被 GPUI 忽略（按设计，无操作）；
   Windows 的 `.ico` 附带与 `build.rs` exe 嵌入未在 Windows 实机验证；Linux X11 窗口图标未在 Linux 窗口里截图核对。
-- 三平台发布包的 LGPL 合规（打包自带 LGPL FFmpeg、附许可证文本与源码获取方式）尚未落实；Linux 包的 OpenH264
-  依赖与许可口径未定。
+- macOS 包已自带 LGPL FFmpeg、许可证与源码获取说明；Linux 包的 OpenH264 依赖与许可口径未定，
+  Windows 发布包仍未实机验证。全量第三方 Rust 依赖声明与专利许可仍属发布前事项。
 - 跨路遗留（非本路文件）：`content.rs` 脚本 `cmd` 键在非 macOS 不匹配、`editor.rs`/`scrub.rs` 无声卡关开关不重置、
   `render` 的两个私有 `ffprobe_path` 不认 `.exe`、`editroom-settings::path` 的 home 解析私有。

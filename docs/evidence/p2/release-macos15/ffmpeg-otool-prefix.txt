@@ -1,0 +1,347 @@
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/bin/ffmpeg ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/bin/ffmpeg:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavdevice.62.dylib (compatibility version 62.0.0, current version 62.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.11.dylib (compatibility version 11.0.0, current version 11.14.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib (compatibility version 62.0.0, current version 62.12.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib (compatibility version 9.0.0, current version 9.5.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio (compatibility version 1.0.0, current version 1.0.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/bin/ffprobe ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/bin/ffprobe:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavdevice.62.dylib (compatibility version 62.0.0, current version 62.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.11.dylib (compatibility version 11.0.0, current version 11.14.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib (compatibility version 62.0.0, current version 62.12.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib (compatibility version 9.0.0, current version 9.5.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio (compatibility version 1.0.0, current version 1.0.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.28.104.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.28.104.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavdevice.62.3.104.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavdevice.62.3.104.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavdevice.62.dylib (compatibility version 62.0.0, current version 62.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.11.dylib (compatibility version 11.0.0, current version 11.14.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib (compatibility version 9.0.0, current version 9.5.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib (compatibility version 62.0.0, current version 62.12.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio (compatibility version 1.0.0, current version 1.0.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavdevice.62.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavdevice.62.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavdevice.62.dylib (compatibility version 62.0.0, current version 62.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.11.dylib (compatibility version 11.0.0, current version 11.14.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib (compatibility version 9.0.0, current version 9.5.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib (compatibility version 62.0.0, current version 62.12.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio (compatibility version 1.0.0, current version 1.0.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavdevice.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavdevice.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavdevice.62.dylib (compatibility version 62.0.0, current version 62.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.11.dylib (compatibility version 11.0.0, current version 11.14.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib (compatibility version 9.0.0, current version 9.5.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib (compatibility version 62.0.0, current version 62.12.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio (compatibility version 1.0.0, current version 1.0.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.11.14.104.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.11.14.104.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.11.dylib (compatibility version 11.0.0, current version 11.14.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib (compatibility version 9.0.0, current version 9.5.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib (compatibility version 62.0.0, current version 62.12.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.11.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.11.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.11.dylib (compatibility version 11.0.0, current version 11.14.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib (compatibility version 9.0.0, current version 9.5.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib (compatibility version 62.0.0, current version 62.12.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavfilter.11.dylib (compatibility version 11.0.0, current version 11.14.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib (compatibility version 9.0.0, current version 9.5.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib (compatibility version 62.0.0, current version 62.12.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.12.104.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.12.104.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib (compatibility version 62.0.0, current version 62.12.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib (compatibility version 62.0.0, current version 62.12.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavformat.62.dylib (compatibility version 62.0.0, current version 62.12.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (compatibility version 1.0.0, current version 1000.0.0)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.26.104.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.26.104.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.2.7.0.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.2.7.0.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+	/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+	/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libopenh264.8.dylib (compatibility version 2.7.0, current version 2.7.0)
+	/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.3.104.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.3.104.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.5.104.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.5.104.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib (compatibility version 9.0.0, current version 9.5.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib (compatibility version 9.0.0, current version 9.5.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)
+
+== /Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.dylib ==
+/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.dylib:
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libswscale.9.dylib (compatibility version 9.0.0, current version 9.5.104)
+	/Volumes/DataExt/tmp/editroom-ffmpeg-lgpl/macos-arm64/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.104)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia (compatibility version 1.0.0, current version 3320.8.5)
+	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo (compatibility version 1.2.0, current version 734.4.0)
+	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices (compatibility version 1.0.0, current version 1226.0.0)

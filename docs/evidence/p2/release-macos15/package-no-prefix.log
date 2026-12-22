@@ -1,0 +1,2 @@
+package-macos: --ffmpeg-prefix must name a built LGPL FFmpeg prefix
+package-macos: build one with scripts/build-ffmpeg-lgpl.sh --prefix <external-prefix>
