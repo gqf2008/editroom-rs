@@ -116,8 +116,8 @@ GPUI 0.3.0 的 hover 不是 move 监听器的状态，而是渲染帧 hit-test �
 
 ## 5. 门禁与 E2E
 
-门禁在最终代码 + 文档的跟踪树改动的同一工作树上运行（基点 `e9870b1`；`scripts/gates.sh` 记录的 uncommitted files: 8，
-即本分支 4 个 crate 源文件 + `docs/E2E.md` + `docs/api/PUBLIC-API.md` + `docs/issues/README.md`；证据目录本身为 untracked），
+门禁在最终代码 + 文档的跟踪树改动的同一工作树上运行（基点 `e9870b1`；`scripts/gates.sh` 记录的 uncommitted files: 8 =
+4 个 crate 源文件 + `docs/E2E.md` + `docs/api/PUBLIC-API.md` + `docs/issues/README.md` 这 7 个跟踪改动 + untracked 证据目录 1 行），
 `LOG_DIR=docs/evidence/p2/ui13/gates CARGO_JOBS=3 scripts/gates.sh`，逐条退出码：
 
 | 命令 | 退出码 | 日志 |

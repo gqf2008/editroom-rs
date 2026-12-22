@@ -4,7 +4,8 @@ worktree: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui13
 branch: team/ui13
 base HEAD: e9870b10d66837b97d1052ee2c7651f4cbd3394e
 code state when gates/E2E ran: base HEAD + this branch's working-tree changes (4 crates/editroom-app/src files,
-docs/E2E.md, docs/api/PUBLIC-API.md, docs/issues/README.md; 7 tracked files + 1 issue row file counted as 8 uncommitted by gates.sh before evidence)
+docs/E2E.md, docs/api/PUBLIC-API.md, docs/issues/README.md = 7 tracked files; gates.sh's 8 uncommitted files
+includes the 1 untracked docs/evidence/p2/ui13/ entry)
 toolchain: rustc 1.100.0 (0ef1bc386 2026-11-09) / cargo 1.100.0
 machine: Darwin 27.2.0 arm64 Apple M4
 CARGO_TARGET_DIR: /Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba
