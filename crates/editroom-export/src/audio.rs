@@ -1560,6 +1560,45 @@ impl OutputSink<'_> {
     }
 }
 
+/// The streaming mixer's view of the plan's tracks: clip placement, gains,
+/// fades and speed (the PCM comes from the [`ClipDecoders`] source).
+fn stream_tracks(plan: &AudioRenderPlan) -> Vec<editroom_audio::StreamTrack> {
+    plan.tracks
+        .iter()
+        .map(|track| editroom_audio::StreamTrack {
+            gain_db: track.gain_db,
+            muted: track.muted,
+            solo: track.solo,
+            duck_under: track.duck_under,
+            duck_db: track.duck_db,
+            clips: track
+                .clips
+                .iter()
+                .map(|clip| {
+                    let speed = if clip.speed.is_finite() && clip.speed > 0.0 {
+                        clip.speed
+                    } else {
+                        1.0
+                    };
+                    editroom_audio::StreamClip {
+                        start: clip.timeline_start,
+                        duration: clip.duration,
+                        clip_start: clip.clip_start,
+                        clip_duration: clip.clip_duration,
+                        gain_db: clip.gain_db,
+                        fade_in: clip.fade_in,
+                        fade_out: clip.fade_out,
+                        fade_in_curve: clip.fade_in_curve,
+                        fade_out_curve: clip.fade_out_curve,
+                        speed,
+                        eq: clip.eq.filter(|eq| eq.active()),
+                    }
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 /// Renders the plan as a stream: decodes and mixes chunk by chunk (bounded
 /// memory, see [`editroom_audio::StreamMixer`]), normalises to the loudness
 /// target through the same two-pass gain + true-peak limiter as
@@ -1599,41 +1638,7 @@ pub fn render_audio_to(
         });
     }
     let mut source = ClipDecoders::new(plan, cancel)?;
-    let mut timeline_tracks = Vec::with_capacity(plan.tracks.len());
-    for track in &plan.tracks {
-        let clips = track
-            .clips
-            .iter()
-            .map(|clip| {
-                let speed = if clip.speed.is_finite() && clip.speed > 0.0 {
-                    clip.speed
-                } else {
-                    1.0
-                };
-                editroom_audio::StreamClip {
-                    start: clip.timeline_start,
-                    duration: clip.duration,
-                    clip_start: clip.clip_start,
-                    clip_duration: clip.clip_duration,
-                    gain_db: clip.gain_db,
-                    fade_in: clip.fade_in,
-                    fade_out: clip.fade_out,
-                    fade_in_curve: clip.fade_in_curve,
-                    fade_out_curve: clip.fade_out_curve,
-                    speed,
-                    eq: clip.eq.filter(|eq| eq.active()),
-                }
-            })
-            .collect();
-        timeline_tracks.push(editroom_audio::StreamTrack {
-            gain_db: track.gain_db,
-            muted: track.muted,
-            solo: track.solo,
-            duck_under: track.duck_under,
-            duck_db: track.duck_db,
-            clips,
-        });
-    }
+    let timeline_tracks = stream_tracks(plan);
     // Pass 1: mix into the interim store and measure the mix. The master
     // limiter stays off here: the normalisation stage applies gain and
     // limiter over the stored mix.
@@ -2536,34 +2541,7 @@ mod tests {
         ) -> (Vec<f32>, usize, usize, usize) {
             let mut source = ClipDecoders::new(plan, cancel).expect("decoders");
             source.cache_budget = cache_budget;
-            let tracks: Vec<editroom_audio::StreamTrack> = plan
-                .tracks
-                .iter()
-                .map(|track| editroom_audio::StreamTrack {
-                    gain_db: track.gain_db,
-                    muted: track.muted,
-                    solo: track.solo,
-                    duck_under: track.duck_under,
-                    duck_db: track.duck_db,
-                    clips: track
-                        .clips
-                        .iter()
-                        .map(|clip| editroom_audio::StreamClip {
-                            start: clip.timeline_start,
-                            duration: clip.duration,
-                            clip_start: clip.clip_start,
-                            clip_duration: clip.clip_duration,
-                            gain_db: clip.gain_db,
-                            fade_in: clip.fade_in,
-                            fade_out: clip.fade_out,
-                            fade_in_curve: clip.fade_in_curve,
-                            fade_out_curve: clip.fade_out_curve,
-                            speed: clip.speed,
-                            eq: clip.eq.filter(|eq| eq.active()),
-                        })
-                        .collect(),
-                })
-                .collect();
+            let tracks = stream_tracks(plan);
             let frames = render_frames(plan);
             let mut mixer =
                 editroom_audio::StreamMixer::new(tracks, 0.0, None, frames, &mut source);
