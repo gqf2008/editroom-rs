@@ -168,6 +168,25 @@ E2E（`CARGO_JOBS=3 E2E_OUT_DIR=docs/evidence/p2/ui13 bash scripts/e2e-captions-
 `e2e.log` 头部 `git HEAD: 9d6aeef67809bf15623046e19ac26592ad3b08d5`、`tracked changes outside docs/evidence/p2/ui13: 0`、`lock state: unlocked`；
 en/zh-Hans/ja 均通过、stdout 0 字节，13 张 shots（每张 < 750 KB）sha256 见 `e2e.log`。
 
+### 二轮复审修复后（HEAD `37d1976`）
+
+二轮复审 P2（聚焦双击/三击后拖动松手把选区收缩成一个词/行）修复提交 `37d1976` 后的干净代码树（`gates/summary.txt` 头部：HEAD `37d1976`，uncommitted files: 2 —— 均在证据目录内；跟踪的代码/文档改动 0），`LOG_DIR=docs/evidence/p2/ui13/gates CARGO_JOBS=3 scripts/gates.sh`，10/10 exit 0、`GATES GREEN`：
+
+| 命令 | 退出码 | 日志 |
+| --- | --- | --- |
+| `cargo build --workspace -j 3` | 0 | `gates/build.log` |
+| `cargo test --workspace -j 3` | 0（78 个测试套件：1476 passed / 0 failed / 10 ignored） | `gates/test.log` |
+| `cargo clippy --workspace --all-targets -j 3 -- -D warnings` | 0 | `gates/clippy.log` |
+| `cargo fmt --all -- --check` | 0 | `gates/fmt.log` |
+| `cargo build -p editroom-app --features evidence -j 3` | 0 | `gates/build-evidence.log` |
+| `cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings` | 0 | `gates/clippy-evidence.log` |
+| `scripts/api-snapshot.sh --check` | 0 | `gates/api-snapshot.log` |
+| `scripts/dup-ledger.py --check` | 0 | `gates/dup-ledger.log` |
+| `scripts/dup-ledger.py --selftest` | 0 | `gates/dup-selftest.log` |
+| `CARGO_JOBS=3 scripts/smoke.sh`（临时 `.media` 符号链接，跑完已删除） | 0 | `gates/smoke.log` |
+
+E2E：exit 0，PASS 13 shots；`e2e.log` 头部 `git HEAD: 37d1976ccec1fb44dc513b94e485a1bb0b25fa90`、`tracked changes outside docs/evidence/p2/ui13: 0`、`lock state: unlocked`；en/zh-Hans/ja 通过、stdout 0 字节，13 张 shots。
+
 ## 6. 残余风险 / 未验证项
 
 - **保守字宽估算（评估后保留）**：`caption_text_hit`/`caption_text_char_hit`/`caption_text_offset_on_line` 与绘制折行继续用 `caption_char_width`（空白 3.4 / ASCII 7.4 / 非 ASCII 12.0 pt），不是实际字形 advance。要换成真实字形测量需在纯几何函数里引入 `Window`/text system（所有几何单测与 `TextInput` 纯逻辑会失去无窗口可测性），且绘制侧是 GPUI Div 文本布局、当前折行/滚动窗口是以该估算为准的模型；改动会把命中、折行、绘制、滚动窗口四处联动，风险大。保留并记录：比例字体下点击/选中位置可偏差几个 pt（与既有 issue 43 口径一致）；内联光标条 1.5 pt 偏移仍不计入命中（≤1.5 pt，既有注释）。双击选词用字符格起点，格内点击稳定；软换行处一个词跨行时按整段字节范围选中。
@@ -190,5 +209,6 @@ en/zh-Hans/ja 均通过、stdout 0 字节，13 张 shots（每张 < 750 KB）sha
 | P2-2 stale-frame 分支无 `point_in` 守卫 | `content.rs`：`caption_text_focus_click_core` 在换算偏移前 `point_in(bounds, ...)`，miss 时返回 `!already_focused`（未聚焦首击已聚焦、光标留在末尾；已聚焦 stale 分支不动选区）；`caption_text_focused_click_core` 同样 `point_in` 守卫 | 同上 core 测试：bounds 外 `(10,10)` 的双击/三击/focused 双击都被忽略，选区不变 |
 | P2-3 快速双击 1 帧竞态 | `content.rs`：新增 `on_caption_text_focused_click`/`caption_text_focused_click_core`，聚焦字段的 `.on_click` 由 `UiAction::Focus` action 改为该 listener：单击不做（mouse-down 已处理），`click_count >= 2` 且点在记录 bounds 内时用**聚焦态**窗口补做选词/选行（覆盖第二击 down 在旧未聚焦帧、click 落在新聚焦 hitbox 的竞态；旧 Focus action 只早退）；未 seed 时仍走 `focus_caption_text_core`（旧 Focus 语义） | 同上 core 测试：`caption_text_focused_click_core` 单击返回 false 不改选区，双击在 `hello world` 的 `world` 格选中 `world`；既有 `caption_text_field_mouse_click_drag_and_shift_click_selects`、`caption_text_double_click_selects_words_and_triple_click_selects_the_line` 回归通过 |
 | 红→绿 | 临时把 `caption_text_hit_from_top`/`caption_text_char_hit_from_top` 改回聚焦窗口：3 个新测试失败（`review-p1-red.log`，exit 101）；恢复后 `caption_text_` 16 passed（`review-p1-green.log`，exit 0） | `red-green/review-p1-red.log` / `review-p1-green.log` |
+| 二轮复审 P2：聚焦双击/三击后拖动松手把选区收缩成一个词/行 | 根因：P2-3 的聚焦 `on_click` 回退在 GPUI 中拖动后仍会触发（元素没有 `on_drag` 监听器消费 pending press），`on_caption_text_focused_click` 用松手点又执行一次选词/选行。修复：`content.rs` 的 `on_caption_text_focused_click` 对 `ClickEvent::Mouse` 比较 down/up 位移，超过 2 pt（与 gpui-0.3.0 `DRAG_THRESHOLD` 同值，模块常量 `CAPTION_CLICK_DRAG_THRESHOLD`）即视为拖动并直接返回（选区扩展已由 move/up 的 `caption_text_drag_core` 完成）；静止的 double/triple-click stale-race 回退与单击拖动不变 | `caption_text_focused_click_fallback_ignores_drags_and_keeps_multiclicks`（真实 TestWindow：聚焦双击 `hello` 后拖到 55 → 选区 `hello wo`，松手保持；三击整行后拖到 55 → 选区 `(0,8)`，松手保持；静止双击选 `hello`/三击选整行；单击拖动仍 `(1,8)` `ello wo`）。红→绿：临时忽略 `moved` 守卫 → 失败 `left: (Some((6,11)), Some("world")) right: (Some((0,8)), Some("hello wo"))`（`review-p2-drag-click-red.log`，exit 101）；恢复后通过（`review-p2-drag-click-green.log`，exit 0） |
 
-复审修复后的完整门禁与 E2E 结果见下方「§5 门禁与 E2E（复审修复后）」。
+复审修复后的完整门禁与 E2E 结果见下方「§5 门禁与 E2E（复审修复后）」；二轮 P2 修复提交 `37d1976` 后在同样条件下重跑，结果见 §5「二轮复审修复后」。

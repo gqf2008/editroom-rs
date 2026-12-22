@@ -1,4 +1,2 @@
-   Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui13/crates/editroom-mcp)
    Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui13/crates/editroom-app)
-   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui13/crates/editroom-magic)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 12.53s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 7.07s

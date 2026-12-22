@@ -1,6 +1,6 @@
-# Captions UI (issue 35) offscreen E2E — 2026-12-22 14:12:50 +0800
+# Captions UI (issue 35) offscreen E2E — 2026-12-22 14:18:31 +0800
 cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui13
-git HEAD: 9d6aeef67809bf15623046e19ac26592ad3b08d5
+git HEAD: 37d1976ccec1fb44dc513b94e485a1bb0b25fa90
 tracked changes outside docs/evidence/p2/ui13: 0
 app: /Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba/debug/editroom-app
 script: /Volumes/DataExt/tmp/cargo-targets/ui13-c2bb17ba/e2e-captions-ui/en.txt
@@ -531,6 +531,6 @@ stdout bytes: 0
 13_caption_section_folded_en.png 687638 bytes sha256=190a5b45229cd73c515eb8c5863ca8c1c02615792dfe35caeb79a9230b94d287
 
 ## repo state at capture
-HEAD: 9d6aeef67809bf15623046e19ac26592ad3b08d5
+HEAD: 37d1976ccec1fb44dc513b94e485a1bb0b25fa90
 tracked changes outside docs/evidence/p2/ui13: 0
 worktree diff sha256 (outside docs/evidence/p2/ui13): e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
