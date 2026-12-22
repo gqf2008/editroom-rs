@@ -1,8 +1,10 @@
 # RELEASE — 发版流程与检查清单
 
 本文是 editroom-rs 的发布流程、产物清单与当前状态记录。
-**当前状态（2026-12-22）：版本 `0.1.0` 已由 Owner 确认发布（annotated tag `v0.1.0`，
-推送到本机 walgit `origin`；GitHub/GitLab 等其它托管未授权）**。macOS arm64 DMG 已 Developer ID
+**当前状态（2026-12-22/23）：版本 `0.1.0` 已由 Owner 确认发布（annotated tag `v0.1.0`，
+推送到本机 walgit `origin`；Owner 于 2026-12-23 授权后推送公开 GitHub 仓库 `gqf2008/editroom-rs`
+并发布 GitHub Release <https://github.com/gqf2008/editroom-rs/releases/tag/v0.1.0>，附
+macOS DMG、Linux AppImage、Linux tar.gz；其它托管/应用商店未授权未发布）**。macOS arm64 DMG 已 Developer ID
 签名并经 Apple 公证/装订；Linux arm64 tar.gz 与 AppImage 已自包含打包并带许可全文；Windows
 打包脚本与实机清单仍是未实机草稿（本次不提供已验证的 Windows 产物）。已验证/未验证的平台事实以
 [`docs/PLATFORM.md`](PLATFORM.md) 为准，功能清单与已知限制见 [`../CHANGELOG.md`](../CHANGELOG.md)。
@@ -203,7 +205,11 @@ Owner 于 2026-12-22 指示「打 tag 发版」，据此执行（记录 `docs/de
 2. 在干净 `main` 按 §2 重跑全部门禁并保存日志（`docs/evidence/gates/`，10/10 exit 0）；
 3. 发布产物与哈希见 §4（macOS 已公证；Linux AppImage + tar.gz + 许可全文）；
 4. 执行：`git tag -a v0.1.0 -m "editroom-rs v0.1.0"` 并 `git push origin v0.1.0`
-   （`origin` 只是本机 walgit 8081 实例）；**GitHub/GitLab 等其它托管未授权、未推送**；
+   （`origin` 是本机 walgit 8081 实例）；2026-12-23 Owner 追加授权「推 GitHub 发 release」后，
+   创建公开仓库 `gqf2008/editroom-rs`，推送 `main` 与 `v0.1.0`，发布 GitHub Release
+   <https://github.com/gqf2008/editroom-rs/releases/tag/v0.1.0>（附件：`Editroom-0.1.0-macos-arm64.dmg`
+   25,151,708 B、`Editroom-0.1.0-aarch64.AppImage` 34,775,424 B、`Editroom-0.1.0-linux-aarch64.tar.gz`
+   34,293,163 B；Windows 无附件）；其它托管/应用商店未发布；
 5. 发布说明即 `CHANGELOG.md` 0.1.0 节与本文件；未验证项（Windows 实机、无 Homebrew 实体
    Mac/其它架构/旧系统、Linux FUSE 直接运行/实体机/Wayland、OpenH264 专利与最终法务审核）
    在 CHANGELOG、PLATFORM §4 与 issue 47 如实保留；
@@ -224,5 +230,5 @@ Owner 于 2026-12-22 指示「打 tag 发版」，据此执行（记录 `docs/de
 - [ ] OpenH264 专利条款与最终法务审核
 - [x] `scripts/gates.sh` 在最终干净 `main` 上重跑 10/10 exit 0，并单独执行
   `python3 scripts/gen-third-party-notices.py --check` rc 0
-- [x] Owner 确认版本号 / CHANGELOG / 发布说明，并授权打 tag（`v0.1.0` 推至本机 walgit `origin`；
-  其它托管/商店未授权未发布）
+- [x] Owner 确认版本号 / CHANGELOG / 发布说明，并授权打 tag（`v0.1.0` 推至本机 walgit `origin`）
+  与 GitHub Release（公开仓库 `gqf2008/editroom-rs`，3 个附件已上传，2026-12-23；其它托管/商店未发布）

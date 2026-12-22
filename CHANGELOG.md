@@ -3,7 +3,8 @@
 本文件记录 editroom-rs 的显著变更。格式参照
 [Keep a Changelog 1.1.0](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循
 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。本项目首个版本 **0.1.0** 已于 2026-12-22 由 Owner 确认发布（annotated tag `v0.1.0`，
-推送到本机 walgit 实例 `origin`；GitHub/GitLab 等其它托管未授权、未推送，见
+推送到本机 walgit 实例 `origin` 与公开 GitHub 仓库 `gqf2008/editroom-rs`，GitHub Release:
+<https://github.com/gqf2008/editroom-rs/releases/tag/v0.1.0>；见
 [`docs/RELEASE.md`](docs/RELEASE.md)）。
 
 ## [Unreleased]
@@ -83,9 +84,10 @@
 
 ### Known limitations
 
-- **发布范围**：0.1.0 已按 Owner 确认打 annotated tag `v0.1.0` 并推至本机 walgit `origin`
-  （见 `docs/RELEASE.md`、`docs/decisions.md` D-023）；未推送 GitHub/GitLab 等其它托管、
-  未上公开商店；本次不提供已验证的 Windows 产物。
+- **发布范围**：0.1.0 已按 Owner 确认打 annotated tag `v0.1.0` 并推至本机 walgit `origin`；
+  Owner 于 2026-12-23 授权后已推送公开 GitHub 仓库 `gqf2008/editroom-rs` 并发布 GitHub Release
+  v0.1.0（3 个产物附件，见 `docs/RELEASE.md`、`docs/decisions.md` D-023）；未推其它托管、
+  未上应用商店；本次不提供已验证的 Windows 产物。
 - **macOS**：已 Developer ID 签名、Apple 公证并装订（`spctl` = Notarized Developer ID）；
   只在同机 arm64 macOS 27.2.1 验证，未在从未安装 Homebrew 的实体 Mac、x86_64 或带
   quarantine 的断网双击上验证；声明最低 macOS 13.0，但只在 27.2.1 上实测；Dock 图标右键
