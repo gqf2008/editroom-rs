@@ -3,10 +3,29 @@
 用 **Rust + GPUI** 复刻开源 macOS 视频编辑器 [Editroom](https://github.com/robbietilton/Editroom)（MIT），
 做成跨平台桌面应用：先 macOS，再 Linux / Windows。
 
-**当前阶段：P1**——`editroom-project` / `editroom-media` / `editroom-export` / `editroom-editor` 内核，
-以及接上真实编辑会话的 GPUI 桌面壳（`editroom-app`）。默认（无参数）启动真实编辑器（空工程 `Editor::empty()`）；
+**当前状态：版本 0.1.0，尚未公开发布**（版本号、打 tag 与对外发布须 Owner 确认，见
+[`docs/RELEASE.md`](docs/RELEASE.md)）。功能已按 `docs/FULL-PARITY.md` 对齐原版；平台验证状态与未验证项见
+[`docs/PLATFORM.md`](docs/PLATFORM.md)，已知限制见 [`CHANGELOG.md`](CHANGELOG.md)。
+
+默认（无参数）启动真实编辑器（空工程 `Editor::empty()`）；
 `--open` / `--new` / `--import` 同样走 `editroom_editor::Editor` + `Playback`。对齐原版的只读 demo 外壳仅由显式 `--demo`
 启用（`scripts/smoke.sh`、`scripts/ui-align.sh` 调用时带 `--demo`）；`--demo` 与工程/导出参数同时出现会报错。
+
+## 安装与运行（用户）
+
+> 当前**没有对外发布**；下列是打包脚本产出的自包含包形态与已验证范围。打包流程、产物与哈希见
+> [`docs/RELEASE.md`](docs/RELEASE.md)，逐平台验证状态/未验证项见 [`docs/PLATFORM.md`](docs/PLATFORM.md)。
+
+- **macOS**（arm64、macOS 13+；当前仅本机验证，**未公证**）：打开 `Editroom-<version>-macos-<arch>.dmg`，把
+  `Editroom.app` 拖入 Applications 后双击运行；未经公证的包首次打开可能需在 Finder 右键「打开」。包内自带
+  LGPL FFmpeg 与 `ffmpeg`/`ffprobe`，不需要安装 Homebrew。
+- **Linux**（当前在 Ubuntu 24.04 arm64、glibc 2.39 环境验证；x86_64/其它发行版未验证，**AppImage 未产出**）：
+  解压 `Editroom-<version>-linux-<arch>.tar.gz`，运行 `Editroom-<version>-<arch>.AppDir/AppRun`
+  （或 `usr/bin/editroom-app`）。包内自带非系统共享库、FFmpeg CLI 与许可文件，不需要系统 FFmpeg。
+- **Windows**（**未在 Windows 实机验证**，构建与打包脚本仍是草稿）：若已产出 zip，解压
+  `Editroom-<version>-windows-x64.zip` 后双击 `Editroom.exe`；实机验收清单见
+  [`docs/WINDOWS-VALIDATION.md`](docs/WINDOWS-VALIDATION.md)。当前不能确认 Windows 构建可用。
+- **开发者**：仍可从源码运行 `cargo run -p editroom-app`（构建前提与命令见下节与 `AGENTS.md` §11）。
 
 ## 从哪里开始
 
@@ -18,6 +37,9 @@
 | 查 Phase 0 的评审结论 | [`docs/REVIEW-P0.md`](docs/REVIEW-P0.md) |
 | 查 Phase 0 的验收证据（门禁日志、窗口图、性能数字） | [`docs/evidence/`](docs/evidence/README.md) |
 | 了解为什么做了某个选择 | [`docs/decisions.md`](docs/decisions.md) |
+| 查看发版流程、产物清单与发布前检查 | [`docs/RELEASE.md`](docs/RELEASE.md) |
+| 查看跨平台验证状态、打包与未验证项 | [`docs/PLATFORM.md`](docs/PLATFORM.md) |
+| 查看版本变更/已知限制与第三方 Rust 依赖声明 | [`CHANGELOG.md`](CHANGELOG.md)、[`docs/THIRD-PARTY-RUST.md`](docs/THIRD-PARTY-RUST.md) |
 
 ## 构建
 
