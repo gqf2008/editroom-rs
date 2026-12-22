@@ -1,0 +1,1 @@
+fixed-loop under 20 hogs: passes=300 fails=0

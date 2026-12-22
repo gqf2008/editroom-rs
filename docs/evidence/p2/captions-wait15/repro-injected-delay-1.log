@@ -1,0 +1,16 @@
+
+running 1 test
+TEMP-REPRO: 2000-yield loop took 984.125µs; job_running=true
+
+thread 'backend::editor::captions::tests::offline_caption_asset_is_picked_up_when_its_file_appears' (151529467) panicked at crates/editroom-app/src/backend/editor/captions.rs:1427:9:
+worker ran and reported the missing provider: Listening { done: 0, total: 1 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test backend::editor::captions::tests::offline_caption_asset_is_picked_up_when_its_file_appears ... FAILED
+
+failures:
+
+failures:
+    backend::editor::captions::tests::offline_caption_asset_is_picked_up_when_its_file_appears
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 337 filtered out; finished in 0.02s
+

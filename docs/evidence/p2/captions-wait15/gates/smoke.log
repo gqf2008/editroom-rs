@@ -1,0 +1,6 @@
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.22s
+editroom-app: macOS external termination hook installed (applicationShouldTerminate:)
+[swscaler @ 0x7b17d6c000] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0x7b1eb2c000] No accelerated colorspace conversion found from yuv420p to bgra.
+editroom-app: captured 2940x1846 px, 202094 colours -> /Volumes/DataExt/tmp/cargo-targets/captions-wait15-db2bfdfb/evidence/editroom-app-window.png
+SMOKE OK: window rendered a non-blank frame
