@@ -140,6 +140,7 @@ ldd_library_path() { # ldd_library_path <one ldd line>
 }
 
 bundle_manifest="$dist/bundled-libraries-$arch.txt"
+ffmpeg_bundle_prefix=""
 : > "$bundle_manifest"
 : > "$dist/ldd-$arch.txt"
 
@@ -157,6 +158,17 @@ bundle_libs() { # bundle_libs <ldd_file> <label>
     if forbidden_codec_library "$name"; then
       echo "package-linux: FAILED: $label resolves forbidden GPL codec library $lib" >&2
       return 1
+    fi
+    # The LGPL CLI prefix carries the same FFmpeg ABI plus OpenH264. Use its
+    # libraries for the app too, rather than mixing two same-soname builds.
+    if [ -n "$ffmpeg_bundle_prefix" ]; then
+      case "$name" in
+        libav*.so* | libsw*.so*)
+          if [ -f "$ffmpeg_bundle_prefix/lib/$name" ]; then
+            lib="$ffmpeg_bundle_prefix/lib/$name"
+          fi
+          ;;
+      esac
     fi
     if [ ! -f "$lib" ]; then
       echo "package-linux: FAILED: $label library does not exist: $lib" >&2
@@ -176,9 +188,9 @@ bundle_libs() { # bundle_libs <ldd_file> <label>
   done < "$ldd_file"
 }
 
-# Record and bundle one executable's direct dependencies. The per-root file is
-# retained for diagnosis; ldd-<arch>.txt is the combined source-resolution log.
-record_and_bundle() { # record_and_bundle <binary> <label>
+# Record one executable's direct dependencies. The per-root file is retained
+# for diagnosis; ldd-<arch>.txt is the combined source-resolution log.
+record_ldd() { # record_ldd <binary> <label>
   local binary="$1" label="$2"
   local ldd_file="$dist/ldd-$label-$arch.txt"
   printf '== %s: %s ==\n' "$label" "$binary" >> "$dist/ldd-$arch.txt"
@@ -194,10 +206,16 @@ record_and_bundle() { # record_and_bundle <binary> <label>
     grep 'not found' "$ldd_file" >&2
     return 1
   fi
-  bundle_libs "$ldd_file" "$label"
 }
 
-record_and_bundle "$bin" editroom-app || exit 1
+record_and_bundle() { # record_and_bundle <binary> <label>
+  record_ldd "$1" "$2" || return 1
+  bundle_libs "$dist/ldd-$2-$arch.txt" "$2"
+}
+
+# ldd the app now to locate its FFmpeg prefix, but defer copying until the LGPL
+# CLI guard has selected one consistent FFmpeg runtime prefix.
+record_ldd "$bin" editroom-app || exit 1
 ffmpeg_lib_dir="$(awk '$1 ~ /^libavcodec\.so/ && $2 == "=>" { print $3; exit }' "$dist/ldd-editroom-app-$arch.txt")"
 if [ -n "$ffmpeg_lib_dir" ]; then
   ffmpeg_lib_dir="$(dirname "$ffmpeg_lib_dir")"
@@ -222,6 +240,7 @@ if [ -n "$cli_prefix" ] && [ -x "$cli_prefix/bin/ffmpeg" ]; then
         echo "package-linux: warning: $cli_prefix/bin/ffmpeg is a GPL/nonfree build; ffmpeg/ffprobe NOT bundled" >&2
         ;;
       *)
+        ffmpeg_bundle_prefix="$cli_prefix"
         cp "$cli_prefix/bin/ffmpeg" "$appdir/usr/bin/ffmpeg"
         chmod 755 "$appdir/usr/bin/ffmpeg"
         if [ -x "$cli_prefix/bin/ffprobe" ]; then
@@ -240,6 +259,8 @@ fi
 if [ -z "$cli_prefix" ]; then
   echo "package-linux: warning: the linked FFmpeg is in a system prefix; no ffmpeg CLI bundled (a clean machine needs ffmpeg/ffprobe on PATH)" >&2
 fi
+
+bundle_libs "$dist/ldd-editroom-app-$arch.txt" editroom-app || exit 1
 
 # The CLI links more of FFmpeg than the app (libavfilter/libavdevice) and can
 # use system-prefix OpenH264. Record both CLIs independently before scanning
