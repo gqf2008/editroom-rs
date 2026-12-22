@@ -263,3 +263,11 @@
 
 - [x] **issue 26**（`team/appquit14`，合并 `53be4fb`）：`editroom-platform` 运行时补 `applicationShouldTerminate:`，Dock Quit/AppleEvent/注销/关机走既有未保存面板（Later→Cancel/Escape NO、Save/Discard YES，`--stats` 一次，安全网与 tab 切换 reconcile）；D-020；真窗口 7/7 PASS（13 张新截图）
 - [ ] 仍未字面实测：Dock 图标右键 Quit、注销、关机、最小化/遮挡窗口外部终止（文档已列限制）、未命名 Save As/多标签外部终止真窗口、x86_64/Linux/Windows
+
+## 23. Wave 15 — 三平台自包含发布包与门禁 flake（2026-12-22）
+
+- [x] **macOS 自包含包**（`team/release-macos15`，合并 `659186e`）：LGPL FFmpeg 8.1.4 + OpenH264 2.7.0 固定源码构建、`@rpath` 打包、许可/源码文本、Developer ID hardened runtime 签名；DMG 25.1 MB、`env -i` 隔离导出与两种 H.264 编码、真窗口解码；未公证
+- [x] **Linux 自包含包**（`team/release-linux15`，合并 `90e6860`）：完整共享库闭包、8 份许可/源码文本、GPL fail-closed 守卫、strip（tar 34.3 MB）、RUNPATH `$ORIGIN`、无网络干净 ubuntu:24.04 11 步验证（含 App→libopenh264 强制重编码）、X11 图标像素核对；AppImage 未产出
+- [x] **Windows 打包准备**（`team/release-windows15`，合并 `e07a704`）：脚本 fail-closed（DLL/CLI/许可/OpenH264/GPL 名守卫）、NOTICE/MANIFEST/哈希、根 MIT LICENSE、`docs/WINDOWS-VALIDATION.md` 实机清单；未实机
+- [x] **门禁 flake 根治**（`team/captions-wait15`，合并 `81533f4`）：captions offline-recovery 测试改为 10 s 时间界等待并断言 job 结束（注入延迟复现/300 次压测/门禁全绿）
+- [ ] 发布前剩余（issue 47）：macOS 公证（需 Owner 授权上传 Apple）与无 Homebrew 实体机/x86_64/旧系统；Linux 实体机/其它发行版/x86_64/AppImage/Wayland 桌面；Windows 全量实机验证；第三方许可全文与法务审核；版本/CHANGELOG/正式发布动作（Owner 确认）

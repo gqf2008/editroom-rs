@@ -342,3 +342,27 @@ Owner 确认会话解锁后派两路：`team/unlocked11`（上屏测量 + i18n �
 - 评审：ACCEPT WITH CHANGES（无 P0/P1；测试计数/时间/stats/reconcile 路径/脚本路径 P2；复核证据 P1：T6 曾用旧图误判→截图新鲜度强制 + 16:52 重跑）→ `9fc659d`/`15c17e2` → ACCEPT。
 - 未验证/限制：字面 Dock 右键 Quit/注销/关机（同一 AppleEvent 路径 `NSRunningApplication.terminate()` 已验证）；未命名工程 Save As 外终止与多标签逐个 Save 仅路径/单测；最小化/遮挡时面板不可见且 AppKit 保持 Later 等窗口恢复；仅单 Workspace 假设；x86_64/Linux/Windows 未实机。
 - 干净 main 门禁 `53be4fb`：10/10 exit 0（1493 passed / 0 failed / 10 ignored）。
+
+## 追加：Wave 15 — 三平台自包含发布包准备 + 门禁测试 flake 根治（2026-12-22）
+
+Owner 要求用户无感知的三平台产品包（macOS/Linux/Windows 自包含、不依赖用户安装 FFmpeg）。三路打包 + 一路 flake 修复，各自独立评审、P1/P2 修复后 ACCEPT，合并后干净 main 门禁 10/10（1493 passed / 0 failed / 10 ignored）。
+
+### `team/release-windows15`（Windows；分支 HEAD `0a648aa`，合并 `e07a704`）— ACCEPT WITH CHANGES → ACCEPT
+- `scripts/package-windows.ps1`：缺 FFMPEG_DIR/必需 DLL/CLI/许可文本即 fail-closed；强制含 avfilter+avdevice 并复制全部 bin DLL；CLI 配置与可执行性检查、拒 GPL/nonfree 与 GPL DLL 名、要求 `--enable-libopenh264`；生成 `FFmpeg-NOTICE.txt`、`AppIcon-LICENSE.txt`、`MANIFEST-SHA256.csv`、zip 哈希；松散 `.ico` 仅作快捷方式（exe 图标来自原生构建 `build.rs` embed-resource）。
+- 补根 MIT `LICENSE`（与 Cargo.toml 一致）、`docs/WINDOWS-VALIDATION.md` 实机验证清单（构建/负向夹具/干净机器/manifest/Dependencies/图标/导入导出模板）。**无 Windows 机器**，全部实机项未验证（文档明确标注）。
+
+### `team/release-macos15`（macOS；分支 HEAD `9e6c71c`，合并 `659186e`）— ACCEPT WITH CHANGES → ACCEPT
+- `scripts/build-ffmpeg-lgpl.sh`：固定 FFmpeg 8.1.4 + OpenH264 2.7.0 源码与 SHA-256，`--disable-gpl --disable-nonfree --disable-version3`，共享库 + OpenH264 + VideoToolbox/AudioToolbox，统一 `MACOSX_DEPLOYMENT_TARGET=13.0`（11/11 Mach-O minos=13.0 断言）。
+- `scripts/package-macos.sh`：强制 LGPL `--ffmpeg-prefix`；库/CLI 全部打入 `.app` 并改 `@rpath`（无 Homebrew/GPL/外部前缀依赖）；附 LGPL/FFmpeg/OpenH264/图标/项目 MIT 许可与源码说明；全部组件 hardened runtime + secure timestamp 签名（Developer ID），参数解析/文件操作 fail-closed + `--selftest`。
+- 验证：DMG 25,138,687 B（sha `c73c4b10…fc210c`）`hdiutil verify` VALID、`codesign --verify --deep --strict` rc 0、`spctl` 如实 Unnotarized Developer ID（**未公证**）、`env -i` 隔离导入/append/导出 stdout 0、包内 OpenH264 与 VideoToolbox 编码成功、解锁会话真窗口解码截图；`docs/decisions.md` D-021、issue 45。未在无 Homebrew 实体 Mac/x86_64 验证。
+
+### `team/release-linux15`（Linux；分支 HEAD `d491442`，合并 `90e6860`）— ACCEPT WITH CHANGES → ACCEPT
+- colima Ubuntu 24.04 arm64 重现构建：自建 LGPL FFmpeg 8.1.4 共享库与 CLI（含 OpenH264）；`package-linux.sh` 按受信基础 soname 白名单（含 libmvec）递归收全 App/CLI 的共享库闭包、统一 FFmpeg 运行前缀、GPL 守卫 fail-closed（CLI 与 App 侧配置/内嵌标记 + 禁用库名黑名单）；包内 `usr/share/licenses/editroom/` 8 份许可/源码说明（fail-closed 校验）；仅对暂存副本 `strip --strip-debug`（app 314,366,120 → 54,743,160 B，tar 34,272,979 B sha `f40bfa4e…3084`）；`patchelf` RUNPATH `$ORIGIN` 使 CLI 与所有库脱离 AppRun 可解析；manifest 与 usr/lib 集合严格一致；图标/.desktop 与源 AppIcon 逐字节一致。
+- 无网络干净 `ubuntu:24.04`（无系统 ffmpeg/openh264）11 步全 exit 0：AppRun 无头导出 stdout 0、强制 App→包内 `libopenh264` 重编码 1920×1080 2.0 s、包内 ffprobe/buildconf；Xvfb 窗口非空白、`_NET_WM_ICON` 65,538 项像素与 256px 源图一致。AppImage 未产出（无固定版本 appimagetool）；glibc 2.39 基线；x86_64/老发行版/实体机未验。Linux release 7 条 dead_code 警告记 issue 46。
+
+### `team/captions-wait15`（主门禁 flake；分支 HEAD `accbd7c`，合并 `81533f4`）— ACCEPT
+- 合并 release-macos15 后干净 main 门禁一次失败：`offline_caption_asset_is_picked_up_when_its_file_appears` 用固定 2000 次 `refresh+yield_now`（实测约 984 µs）等待 caption worker，`-j 8` 并行负载下 worker 未调度完即退出循环，断言拿到 `Listening{0,1}`。生产状态机无问题；注入 50 ms 延迟确定性复现 3/3 失败。
+- 改为 10 s Instant deadline + 2 ms 轮询，循环后断言 `!job_running` 并保留 `Unavailable` 断言；注入延迟 10/10、20 路 CPU 压测 300/300、workspace ×2 1493 passed、干净树门禁 10/10。仅测试改动。
+
+### 最终状态
+- main `90e6860` 干净树门禁 10/10，1493 passed / 0 failed / 10 ignored；三平台包与未验证/发布前事项见 issue 45–47。macOS 公证（上传 Apple）待 Owner 确认；Windows 实机与其它发布前合规项待环境/人工。
