@@ -371,18 +371,26 @@ PowerShell 草稿：`cargo build --release -p editroom-app --target x86_64-pc-wi
   `editroom-app` 在启动闭包里注册 handler（`cx.to_async()`）。干净 → `NSTerminateNow`；脏 → 复用 `PendingAction::QuitApp`
   的未保存面板并返回 `NSTerminateLater`，Cancel → `replyToApplicationShouldTerminate:NO`，Save/Discard → 下一拍前台任务里
   `replyToApplicationShouldTerminate:YES`；`quit_app` 自己发起的 `NSApp terminate:` 用一次性标志直通（不再问第二次）。
-  安装失败/上游已实现只记 stderr 警告并退让，不影响启动。非 macOS 无操作。
-- **已验证（macOS 真窗口，2026-12-22 16:26 解锁会话，`docs/evidence/p2/appquit14/REPORT.md`）**：
+  干净外部退出在返回 `NSTerminateNow` 前同样 `print_stats_and_shutdown`（`--stats` 打一次、与 `quit_app` 一致）。
+  标签切换（`switch_tab`）/关闭当前标签（`remove_tab_at`）丢掉待答的退出面板时立即 `reconcile_external_termination`
+  回 NO（不只依赖下一帧 `render`）。`request_external_termination` 在第一个脏 Workspace 返回 Defer 即停
+  （目前只开一个 Workspace 窗口）。安装失败/上游已实现只记 stderr 警告并退让，不影响启动。非 macOS 无操作。
+- **已验证（macOS 真窗口，2026-12-22 16:44–16:45 解锁会话，`docs/evidence/p2/appquit14/REPORT.md`）**：
   `NSRunningApplication.terminate()`（与 Dock Quit/注销/关机同一 `kAEQuitApplication` AppleEvent 路径）——
-  干净工程 rc 0 直接退出无面板；脏工程（`--open room --import clip --append`）进程保持、未保存面板出现（截图中心亮度
-  59.29→48.83、变化 203k px）；鼠标点 Cancel 留窗且截图与终止前逐字节相同；再次外部终止 + ⌘D Discard → rc 0、文件 sha 不变；
-  外部终止 + Enter Save → 文件写出（assets 1→2、clips 2→4）后 rc 0；启动日志打印钩子安装成功。
+  干净工程（带 `--stats`）rc 0 直接退出无面板、`--stats` 只打 1 行；脏工程（`--open room --import clip --append`）进程保持、
+  未保存面板出现（截图中心亮度 59.29→48.83、变化 203k px）；鼠标点 Cancel 留窗且截图与终止前逐字节相同；
+  再次外部终止 + ⌘D Discard → rc 0、文件 sha 不变；外部终止 + Enter Save → 文件写出（assets 1→2、clips 2→4）后 rc 0；
+  启动日志打印钩子安装成功。
   回归：⌘Q 脏面板 + Escape Cancel + ⌘D Discard rc 0（不二次询问）、⌘Q Save、红按钮脏面板、Quit 菜单脏面板全部 PASS。
   单测：`editroom-platform` 状态机（Allow/Defer/Cancel、reply 恰好一次、重入拒绝、一次性 self-quit、panic→Cancel）+
-  `editroom-app` 5 条外部终止流程单测（干净直通、脏延迟+切到脏标签、替换既有提示、Cancel 清标志、安全网与 Save As 保持）。
+  `editroom-app` 9 条外部终止/安全网单测（干净直通、脏延迟+切到脏标签、替换既有提示、Cancel 清标志、安全网与 Save As 保持、
+  用户切标签/关当前标签回 NO、退出流程内部切标签不误取消；app 单测 329→338）。
 - **未验证/限制**：没有真的从 Dock 图标右键 Quit 或执行注销/关机（只验证了同一 AppleEvent 路径的 `terminate()`）；
-  外部终止下的未命名工程 Save As 对话框、多标签逐个 Save 与窗口最小化/被遮挡时的外部终止只由单测/路径覆盖，
-  未真窗口实测；Linux/Windows 的外部终止不经此钩子（未验证）；依赖 GPUI 0.3.0 的 delegate 形态，升级 GPUI 需复核（上游若实现该 selector 钩子自动让位）；
+  外部终止下的未命名工程 Save As 对话框、多标签逐个 Save 的真实窗口路径未测（有 `plan_exit` 跨标签与 Save As armed 单测）；
+  **窗口最小化/被完全遮挡时的外部终止是明确限制**：脏工程的外部终止返回 `NSTerminateLater` 并只把面板画在窗口里，
+  不可见窗口不会显示面板，AppKit 会一直等待 reply（进程保持、不丢数据，不悬挂状态机）直到窗口恢复后作答或进程被杀；
+  没有尝试强行激活/还原窗口。`request_external_termination` 在第一个脏 Workspace 返回 Defer 即停（目前只开一个 Workspace 窗口，
+  多窗口未支持/未验证）；Linux/Windows 的外部终止不经此钩子（未验证）；依赖 GPUI 0.3.0 的 delegate 形态，升级 GPUI 需复核（上游若实现该 selector 钩子自动让位）；
   应用没有自定义 Dock menu（`applicationDockMenu:` 未被 app 设置），只保证 delegate 类其它方法未改动。
 
 ## 4. 未验证项（汇总）

@@ -31,7 +31,8 @@
     状态机有一发性的「自家已批准退出」标志（`quit_app` → `cx.quit()` → `NSApp terminate:` 时直接 `NSTerminateNow`，
     不再问第二次）；有 `NSTerminateLater` 待回复时再来的请求返回 `NSTerminateCancel`（不覆盖待回复状态、不重入）；
     没有 handler 或非 macOS 时 `NSTerminateNow`。
-  - 无脏标签：handler 返回 `Allow` → `NSTerminateNow`，即时退出。
+  - 无脏标签：handler 返回 `Allow` → `NSTerminateNow`，即时退出；返回前调用 `print_stats_and_shutdown`
+    （打印 `--stats`、关 backend，与 `quit_app` 一致；随后 GPUI `applicationWillTerminate` 的 `shutdown_backend` 幂等，stats 只打一次）。
   - 有脏标签：handler 调 `Workspace::begin_external_termination` → 复用 `request_exit_core(PendingAction::QuitApp)`
     （`plan_exit` 跨全部标签选标签；替换已打开的提示，因为退出是最后一次请求）→ 返回 `Defer` → `NSTerminateLater`，
     同一 Save / Discard / Cancel 面板显示，进程保持。
@@ -46,10 +47,14 @@
   启动闭包前已 `setDelegate:`）；升级 GPUI 必须复核——若上游实现了 `applicationShouldTerminate:`，钩子返回
   `UpstreamPresent` 并让位；若 delegate 时序变化，安装返回 `Unavailable` 并记警告，退化为 issue 26 的原状。
   编码 `Q@:@` 只适用于 64 位 macOS（本仓 macOS 目标均为 arm64/x86_64）。钩子只在主线程安装/调用/回复。
+  `request_external_termination` 在第一个脏 `Workspace` 返回 `Defer` 即停：本应用目前只开一个 `Workspace` 窗口；
+  窗口最小化/被完全遮挡时面板画在不可见窗口里，AppKit 会保持 `NSTerminateLater` 等待（进程保持、不丢数据），
+  直到窗口恢复显示作答或进程被杀——未尝试强行激活窗口（限制记在 `docs/PLATFORM.md` §3.5）。
 - **验证**：真窗口（2026-12-22 解锁会话）：外部 `NSRunningApplication.terminate()` 干净工程 rc 0 无面板；脏工程进程保持 +
   面板出现（中心亮度 59.29→48.83），鼠标点 Cancel 留窗且截图与之前逐字节相同，再次外部终止 + ⌘D Discard 退出 rc 0 且文件 sha 不变；
   外部终止 + Enter Save 写盘（assets 1→2、clips 2→4）后退出 rc 0；⌘Q（Discard/Save/Escape）、红按钮、Quit 菜单回归 PASS。
-  证据 `docs/evidence/p2/appquit14/REPORT.md`。单测：`editroom-platform` 状态机 8 条 + `editroom-app` 外部终止 5 条。
+  证据 `docs/evidence/p2/appquit14/REPORT.md`。单测：`editroom-platform` 状态机 8 条 + `editroom-app` 外部终止/安全网 9 条
+  （app 单测 329→338）。
 
 ## D-019 · 2026-12-21 · `Editor::open` 要求绝对路径（issue 41）
 

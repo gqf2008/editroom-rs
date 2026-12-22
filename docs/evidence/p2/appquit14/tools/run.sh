@@ -5,18 +5,22 @@
 # Save / Discard / Cancel panel as ⌘Q; in-app paths must keep working.
 # Usage: docs/evidence/p2/appquit14/tools/run.sh
 # Requires: swiftc-built winctl + terminate in $T/bin (built by build-tools.sh),
-# the worktree's evidence-enabled debug binary ($APP), an unlocked session.
+# this checkout's evidence-enabled debug binary ($APP, derived from
+# scripts/lib/target-dir.sh; override with APP=...), an unlocked session.
 set -u
-REPO=/Volumes/DataExt/GitHub/editroom-rs/.worktrees/appquit14
-EV="$REPO/docs/evidence/p2/appquit14"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+EV="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO="$(cd "$EV/../../../.." && pwd)"
+cd "$REPO" || exit 1
+. "$REPO/scripts/lib/target-dir.sh"
 T=/Volumes/DataExt/tmp/appquit14
 BIN="$T/bin"
 WINCTL="$BIN/winctl"
 TERMINATE="$BIN/terminate"
-APP="${APP:-/Volumes/DataExt/tmp/cargo-targets/appquit14-7afe03cd/debug/editroom-app}"
+APP="${APP:-${CARGO_TARGET_DIR:-$REPO/target}/debug/editroom-app}"
 SETTINGS="$T/fixture/appquit14.settings.json"
 FIXTURE="$T/fixture/appquit14.room"
-MEDIA=/Volumes/DataExt/GitHub/editroom-rs/.media/clip-b.mp4
+MEDIA="$T/media/clip-b.mp4"
 RUNS="$T/runs"
 SHOTS="$EV/shots"
 LOGS="$EV/logs"
@@ -156,11 +160,18 @@ verdict() { if [ "$1" = "1" ]; then say "VERDICT $2: PASS"; PASS=$((PASS + 1)); 
 say ""
 say "== T1 clean project external termination (no panel, immediate rc 0) =="
 ROOM=$(fresh_room t1)
-launch t1 --open "$ROOM" --size 1200x800 || exit 1
-say "log: $(grep -c 'external termination hook installed' "$RUNS/t1.log") hook-installed line(s); $(grep 'hook' "$RUNS/t1.log" | head -1)"
+launch t1 --open "$ROOM" --size 1200x800 --stats || exit 1
+HOOK_N=$(grep -c 'external termination hook installed' "$RUNS/t1.log")
+say "log: $HOOK_N hook-installed line(s); $(grep 'hook' "$RUNS/t1.log" | head -1)"
 terminate_app
 OUT=$(wait_exit 10); say "$OUT"
-alive && verdict 0 T1-clean-external-terminate || verdict "$(echo "$OUT" | grep -q 'exited rc=0' && echo 1 || echo 0)" T1-clean-external-terminate
+STATS_N=$(grep -c '^editroom-app: stats' "$RUNS/t1.log")
+say "clean external termination --stats lines=$STATS_N: $(grep '^editroom-app: stats' "$RUNS/t1.log" | head -1)"
+if echo "$OUT" | grep -q 'exited rc=0' && [ "$HOOK_N" = 1 ] && [ "$STATS_N" = 1 ]; then
+  verdict 1 T1-clean-external-terminate
+else
+  verdict 0 T1-clean-external-terminate
+fi
 
 # ---- T2: dirty project, external termination -> Later + panel; Cancel mouse
 say ""
