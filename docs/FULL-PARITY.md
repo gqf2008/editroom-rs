@@ -258,3 +258,8 @@
 - [x] **core13**（合并 `f0142cc`）：`MAX_CLIP_READ_OVERLAP_FRAMES` 共享常量 + speed≠1 真实 mixer 2 帧重叠/淘汰逐位测试；`near-budget/over-budget` 测量标签；PSNR identical 逐位断言（不再打印 99.0 dB）；`PreviewProbeCache` 复用 HDR 探测；MCP `get_frame` partial transcripts note；app 4 s 源 1..3 s 范围合成导出测试；pool 锁提示注释；调用级转写总超时评估后不做
 - [x] **ui13**（合并 `32574d4`）：字幕文本框双击选词/三击选行、拖选越界自动滚动、未聚焦点击定位光标（>4 行顶部窗口修复）、聚焦多击拖动保留选区；TabStrip 更多按钮宽度缓存 + 下一帧补帧；弹层下层 hover 评估保留（GPUI 几何决定）并加守卫
 - [ ] 仍留低优先/环境项：弹层下层 hover 外观；TabStrip 首帧回退常量与固有 1 帧滞后；字幕文本框保守字宽估算；切 tab 刷新分支/Reload 改名移动分支真窗口；中文输入法路径输入；物理音频延迟校准；母语者校对；Windows/Linux 实机；上游 GPUI 退出限制；发版 LGPL FFmpeg 打包
+
+## 22. Wave 14 — issue 26 外部终止拦截（2026-12-22）
+
+- [x] **issue 26**（`team/appquit14`，合并 `53be4fb`）：`editroom-platform` 运行时补 `applicationShouldTerminate:`，Dock Quit/AppleEvent/注销/关机走既有未保存面板（Later→Cancel/Escape NO、Save/Discard YES，`--stats` 一次，安全网与 tab 切换 reconcile）；D-020；真窗口 7/7 PASS（13 张新截图）
+- [ ] 仍未字面实测：Dock 图标右键 Quit、注销、关机、最小化/遮挡窗口外部终止（文档已列限制）、未命名 Save As/多标签外部终止真窗口、x86_64/Linux/Windows

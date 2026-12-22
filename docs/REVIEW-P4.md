@@ -333,3 +333,12 @@ Owner 确认会话解锁后派两路：`team/unlocked11`（上屏测量 + i18n �
 - TabStrip：“N more tabs” 宽度按 `(Lang, hidden)` 缓存（shape 失败不缓存、下帧重试、回退 124）；canvas 实测宽度变化 >0.5 pt 时 `on_next_frame` 立即补一帧（首帧回退与固有 1 帧滞后保留并记录）；弹层下层 hover 评估后不做（GPUI hover 由 hit_test 几何决定，`.occlude()` 会破坏 root 拖动），新增守卫断言无 `occlude/block_mouse_except_scroll`。
 - 评审：P1 未聚焦 >4 行落错行 → `from_top` 修复 + 7 行 TestWindow/纯几何/红→绿测试；P2 自动滚动缺聚焦守卫、stale-frame 缺命中守卫、1 帧双击竞态 → 修复；复核发现兜底导致双击后拖动选区收缩 → down/up 位移 >2 pt 忽略并补 TestWindow 回归（`9d6aeef`/`37d1976`）→ ACCEPT。
 - 干净树门禁 10/10（1476 passed / 10 ignored），E2E 13 shots PASS；合并 main 后门禁 1476 passed。
+
+## 追加：Wave 14 — issue 26 外部终止走未保存面板（2026-12-22，`team/appquit14` → `53be4fb`）
+
+- 方案（D-020）：`editroom-platform/src/termination.rs` 运行时给 GPUI `GPUIApplicationDelegate` 实际类补 `applicationShouldTerminate:`（`object_getClass` + `class_addMethod`，编码 `Q@:@`；幂等；上游已实现→`UpstreamPresent` 让位；无 delegate→`Unavailable` + stderr 警告）；`TerminationState` 状态机管 self-quit/pending/asking/panic→Cancel。
+- app 对接：干净→`NSTerminateNow`（并先打印 `--stats` 一次）；脏→复用既有 `PendingAction::QuitApp`/`plan_exit`/`UnsavedFlow`/`SaveAsFlow` 未保存面板 + `NSTerminateLater`；Cancel/Escape/流程被替换→`replyToApplicationShouldTerminate:NO`（render 安全网 + `switch_tab`/`remove_tab_at`/`request_exit_core` 相关路径 reconcile；退出流程内部切标签走 `switch_tab_core` 不误取消延迟答复）；Save/Discard 批准→`print_stats_and_shutdown` 后下一拍回 YES；`quit_app` 一次性 allow 标志避免二次询问。无新依赖/设置/环境变量，app 保持 `forbid(unsafe_code)`。
+- 真窗口（16:52:58–16:53:54 解锁，二进制 `388a8de3…`）`tools/run.sh` **7/7 PASS**：T1 干净外部终止（`--stats` 恰 1 行、无面板、rc 0）；T2 脏外部终止保持 + 面板出现（中心 59.29→48.84、203,054 px）；T2a 鼠标 Cancel 留窗截图逐字节相同；T2b ⌘D Discard rc 0 文件 sha 不变；T3 Enter Save 写盘（assets 1→2、clips 2→4）rc 0；T4/T4b ⌘Q 回归、T5 红按钮、T6 Quit 菜单全 PASS；13 张截图本轮新拍（`shot()` 先删旧图、失败即判红）。
+- 评审：ACCEPT WITH CHANGES（无 P0/P1；测试计数/时间/stats/reconcile 路径/脚本路径 P2；复核证据 P1：T6 曾用旧图误判→截图新鲜度强制 + 16:52 重跑）→ `9fc659d`/`15c17e2` → ACCEPT。
+- 未验证/限制：字面 Dock 右键 Quit/注销/关机（同一 AppleEvent 路径 `NSRunningApplication.terminate()` 已验证）；未命名工程 Save As 外终止与多标签逐个 Save 仅路径/单测；最小化/遮挡时面板不可见且 AppKit 保持 Later 等窗口恢复；仅单 Workspace 假设；x86_64/Linux/Windows 未实机。
+- 干净 main 门禁 `53be4fb`：10/10 exit 0（1493 passed / 0 failed / 10 ignored）。
