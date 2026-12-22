@@ -37,7 +37,7 @@
 
 **写前检索**：`crates/editroom-export/tests/streaming_audio_memory.rs::sequential_window_eviction_restart_cost_is_measured`（`#[ignore]`）的 label `audio-20s-aac-120clips-no-evict` 与 `MEM_EVICT_JSON` 键；media-long10 REPORT §3 已说明 120 片段也因 Vec capacity 记账翻倍而淘汰（~768 KiB/流，120 流 ≈ 92 MiB > 48 MiB），所以 "no-evict" 不真实；`memory.log` 为历史证据不改。
 
-**改动**：label 改 `audio-20s-aac-120clips-near-budget` / `audio-20s-aac-140clips-over-budget`，`MEM_EVICT_JSON` 键改 `clips_near_budget`/`clips_over_budget`、`millis_near_budget`/`millis_over_budget`、`per_clip_near_budget_us`/`per_clip_over_budget_us`、`ratio_over_budget_vs_near_budget`、`peak_near_budget_mib`/`peak_over_budget_mib`；函数文档说明两者都淘汰、比较的是每 clip 开销，断言不变。无其它代码/脚本解析该 JSON（`rg` 确认）。历史 `docs/evidence/p2/media-long10/memory.log` 与 REPORT 不改（REPORT §3 的文字已准确说明两行都淘汰）。
+**改动**：label 改 `audio-20s-aac-120clips-near-budget` / `audio-20s-aac-140clips-over-budget`，`MEM_EVICT_JSON` 键改 `clips_near_budget`/`clips_over_budget`、`millis_near_budget`/`millis_over_budget`、`per_clip_near_budget_us`/`per_clip_over_budget_us`、`ratio_over_budget_vs_near_budget`、`peak_near_budget_mib`/`peak_over_budget_mib`；函数文档说明两者都淘汰、比较的是每 clip 开销，断言不变。无其它代码/脚本解析该 JSON（`rg` 确认）。历史 `docs/evidence/p2/media-long10/memory.log` 与 REPORT 不改（REPORT §3 的文字已准确说明两行都淘汰）；media-long10 REPORT:99 的表头列名 "evicting/no-evict" 同样是历史标签（其正文与 §3 已说明 120-clip 行也淘汰），保留原样不改写历史证据。
 
 ### 项 3（完成）—— PSNR 哨兵对 identical 打印 99.0 dB
 
@@ -117,6 +117,7 @@ GATES GREEN
 - 红→绿日志：`logs/red-mixer-overlap.log`（项 1，恢复修复前 `keep=0` 时 `restarts` 9≠0）、`logs/red-preview-probe-cache.log`（项 4，绕过缓存时 overlay-only 重建 probe 1≠0）、`logs/red-mcp-partial-transcripts.log`（项 5，旧行为无 partial note 时 MCP 测试 FAILED）。
 - 公开 API 快照已随各自提交重生成（`editroom-audio` 新常量、`editroom-render::probe_source_colors_with` + `editroom-editor::PreviewProbeCache`、`editroom-analysis` 的 `CaptionFailure`/`CaptionBlocksReport`/`caption_blocks_report(_with)`）。
 - `scripts/api-snapshot.sh --check`、`scripts/dup-ledger.py --check`（未新增台账行）、`scripts/dup-ledger.py --selftest` 均 0。
+- 评审 P2-1 后对两个提交只改了标题前缀（`perf`→`refactor`、`style`→`refactor`，经无交互 replay；11 个提交的 tree 与改写前逐一相同、`Co-Authored-By` trailer 均在），代码树与 `d291365` 完全相同；上面的门禁是在同一棵树上取得（summary 记录改写前的 commit 哈希 `d291365`）。后续仅新增文档提交，改后复跑 `cargo fmt --all -- --check`、`scripts/api-snapshot.sh --check`、`scripts/dup-ledger.py --check`、`scripts/dup-ledger.py --selftest`（均 0，代码未变）。
 
 ## 4. 未验证 / 风险
 
@@ -124,4 +125,6 @@ GATES GREEN
 - 项 5 partial note 的文案/长度阈值（3 个素材、80 字符 reason）为自行选取；未在真窗口/客户端 UI 中检查长文案展示（MCP 文本 note）。
 - 项 6 只用 320×240 4 s 片源（CPU 合成 60 帧），未覆盖 1080p 长范围合成导出的耗时/内存（既有路径与 Wave 4/10 证据覆盖其它维度）。
 - 项 8 未实现调用级总超时（理由见 §1 项 8）。
+- 项 5 的 partial note 里 `name (reason)` 的 name 不做截断（reason 截 80 字符、最多列 3 个素材并 `+M more`）；极长素材名可能让 note 偏长（低风险，未处理）。
+- 项 1 测试的 48 MiB 淘汰余量较薄：140 个首块窗口 140 × 384,048 B = 53.8 MB，仅比 50,331,648 B 预算高约 7%；测试断言 `evicted_clips > 0`（当前稳定通过），若将来窗口大小/预算常量变化需同步调整 CLIPS。
 - 其它平台（Linux/Windows）未实机运行（本路测试在 macOS 上跑；`#[cfg(unix)]` 的假 CLI 测试依赖 Unix shell）。
