@@ -313,3 +313,23 @@ Owner 确认会话解锁后派两路：`team/unlocked11`（上屏测量 + i18n �
 - **issue 41 链接文件夹真窗口 11/11 断言 PASS**：F1 Reload Folder from Disk（磁盘加 `new.mp4`、删 `b.mp4` → assets `[a,c,new]` + toast “Folder reloaded from disk”）；F2 缺失文件夹 → 激活 sync 出现缺失 banner/Offline 磁贴/缺失右键菜单无 Reload → banner Locate 自绘对话框输入新路径 → `folders[0].path` 与资产迁到 `moved/broll2`、banner 消失、Online；F2b 顶层缺失右键 Locate → `moved/broll3`；F3 窗口激活 sync 加 `d.mp4`/删 `b.mp4` → assets `[a,c,d]`；20 张 PNG + sha256。
 - 首轮锁屏前部分证据（13/17 有效通过 + 一条旧脚本空断言、锁屏时间线、探针推断标注）保留；未发现产品缺陷。残余：切 tab 触发刷新分支、真实 Reload 改名/移动分支、中文输入法路径输入、真人手点。
 - 干净 main 门禁 `82a9957`：10/10 exit 0（1454 passed / 0 failed / 10 ignored）。
+
+## 追加：Wave 13 — issue 44/41 低优先小项（无需特殊环境）（2026-12-22，`team/core13` → `f0142cc`、`team/ui13` → `32574d4`）
+
+两路并行完成 issue 44 中不需要特殊环境的后端与 UI 小项；各自独立评审（均 ACCEPT WITH CHANGES → 修复 → ACCEPT），干净 main 门禁 10/10 后推送。
+
+### `team/core13`（后端；分支 HEAD `1b5448e`，合并 `f0142cc`）— ACCEPT WITH CHANGES（无 P0/P1；前缀/README P2）→ 修复
+- `editroom-audio::mixer` 导出 `MAX_CLIP_READ_OVERLAP_FRAMES: usize = 2`（推导自 `ensure_raw` 的 lo/hi 公式），`editroom-export` 改为别名引用；新增真实 `StreamMixer`+`ClipDecoders` 测试：140 个 1.1 s AAC 片段、`speed=1.0001` 触发 2 帧重叠并触发 48 MiB LRU 淘汰，断言淘汰发生、`restarts==0`、overlap==2、与无淘汰参考逐位一致；抽出 `stream_tracks`。
+- 淘汰测量标签更正为 `near-budget`/`over-budget`（120/140 均会淘汰，历史 memory.log 不改）。
+- open-GOP VideoToolbox 解码测试：先逐位比较帧并打印 `pixel-identical`（不再打印虚假 99.0 dB），非 identical 仍算 PSNR 并保留 ≥35 dB 门槛。
+- `editroom-render::probe_source_colors_with` + `Editor` `PreviewProbeCache`（键 = revision + ffmpeg 路径 + 探测输入集合）：overlay-only 预览变化复用 HDR 探测，revision/素材/ffmpeg 变化重探；计数测试红→绿。
+- `editroom-analysis` `caption_blocks_report`：部分素材转写失败/不可用时 `CaptionFailure`，MCP `get_frame` 在 blocks 非空且有失败时附 `partial transcripts` note（全失败/空仍报 unavailable）；测试覆盖。
+- app 合成导出新增 4 s 源 1..3 s `range_only` 真实测试（audio+video、60 帧、约 2.0 s）；`pool_allocations.rs` 补第 3 个测试取锁提示注释。
+- 评估后不做：headless/MCP 同步转写调用级总超时（每素材已有 `analysis.whisperTimeoutSecs` 上限；新增全局设置需 Settings 面板属 UI，收益低；保留记录）。
+- 评审 P2 修复 `1b5448e`：两提交前缀 `perf`/`style` → `refactor`（只改标题、tree 逐提交一致）、issue 41/44 与 FULL-PARITY 状态同步、REPORT P3 备注；干净树门禁 10/10（1460 passed），合并 main 后门禁 1460 passed。
+
+### `team/ui13`（UI；分支 HEAD `c3bb345`，合并 `32574d4`）— ACCEPT WITH CHANGES（P1 + P2）→ 修复 → 复核新 P2 回归 → 修复 → ACCEPT
+- 字幕文本框：`word_range_at`（字母数字/下划线；连续 CJK 一词）/`select_word_at`/`select_line_at`——双击选词、三击选逻辑行；越界拖动 33 ms tick 自动滚动（`DragState::CaptionText { pointer }`，聚焦守卫、失焦清除）；未聚焦点击定位光标（未聚焦顶部窗口 `from_top` 修复 >4 行文本落错行），聚焦点击兜底仅在位移 ≤2 pt（GPUI 拖动阈值）时生效，避免双击后拖动选区被松手点击收缩；`point_in` 守卫防陈旧 bounds；`--script` 原行为不变。
+- TabStrip：“N more tabs” 宽度按 `(Lang, hidden)` 缓存（shape 失败不缓存、下帧重试、回退 124）；canvas 实测宽度变化 >0.5 pt 时 `on_next_frame` 立即补一帧（首帧回退与固有 1 帧滞后保留并记录）；弹层下层 hover 评估后不做（GPUI hover 由 hit_test 几何决定，`.occlude()` 会破坏 root 拖动），新增守卫断言无 `occlude/block_mouse_except_scroll`。
+- 评审：P1 未聚焦 >4 行落错行 → `from_top` 修复 + 7 行 TestWindow/纯几何/红→绿测试；P2 自动滚动缺聚焦守卫、stale-frame 缺命中守卫、1 帧双击竞态 → 修复；复核发现兜底导致双击后拖动选区收缩 → down/up 位移 >2 pt 忽略并补 TestWindow 回归（`9d6aeef`/`37d1976`）→ ACCEPT。
+- 干净树门禁 10/10（1476 passed / 10 ignored），E2E 13 shots PASS；合并 main 后门禁 1476 passed。

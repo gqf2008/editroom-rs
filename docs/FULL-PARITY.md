@@ -252,3 +252,9 @@
 - [x] **issue 38 残余 macOS 真窗口**（`team/macos-parity12`，合并 `82a9957`）：Wave 6 17/17 PASS（轨道头 M/S/眼/锁、增益药丸、Exposure 滑块、Shadows 色轮、淡入手柄、增益线、标记面板+拖动、两条分隔条不粘滞、+Video/+Audio、导出裁剪框拖动不粘滞），20 张 PNG + sha256；首轮锁屏前 13/17 有效通过如实披露
 - [x] **issue 41 残余 macOS 真窗口**（同上）：链接文件夹 11/11 断言 PASS——Reload Folder from Disk（增/删→精确集合 + toast）、缺失 banner/Offline/缺失菜单、Locate 对话框重链 + Online、顶层缺失右键 Locate、激活 sync 增删；20 张 PNG + sha256
 - [ ] 残余：切 tab 触发刷新分支；Reload 改名/移动分支真窗口；中文输入法路径输入；真人手点（全为 `.cghidEventTap` 合成输入）
+
+## 21. Wave 13 — issue 44/41 无需特殊环境的低优先小项（2026-12-22）
+
+- [x] **core13**（合并 `f0142cc`）：`MAX_CLIP_READ_OVERLAP_FRAMES` 共享常量 + speed≠1 真实 mixer 2 帧重叠/淘汰逐位测试；`near-budget/over-budget` 测量标签；PSNR identical 逐位断言（不再打印 99.0 dB）；`PreviewProbeCache` 复用 HDR 探测；MCP `get_frame` partial transcripts note；app 4 s 源 1..3 s 范围合成导出测试；pool 锁提示注释；调用级转写总超时评估后不做
+- [x] **ui13**（合并 `32574d4`）：字幕文本框双击选词/三击选行、拖选越界自动滚动、未聚焦点击定位光标（>4 行顶部窗口修复）、聚焦多击拖动保留选区；TabStrip 更多按钮宽度缓存 + 下一帧补帧；弹层下层 hover 评估保留（GPUI 几何决定）并加守卫
+- [ ] 仍留低优先/环境项：弹层下层 hover 外观；TabStrip 首帧回退常量与固有 1 帧滞后；字幕文本框保守字宽估算；切 tab 刷新分支/Reload 改名移动分支真窗口；中文输入法路径输入；物理音频延迟校准；母语者校对；Windows/Linux 实机；上游 GPUI 退出限制；发版 LGPL FFmpeg 打包
