@@ -11,7 +11,7 @@
 | **macOS**（Apple M4，Darwin 27.2.0，Rust 1.100.0，FFmpeg 8.1） | ✅ 已验证 | ✅ 已验证 | ✅ 已验证 | ✅ `scripts/smoke.sh` 离屏渲染（P1 + P2 重跑） | ✅ `scripts/package-macos.sh` 本机跑通（ad-hoc DMG） | 基线平台 |
 | **Linux**（colima VM + Ubuntu 24.04 arm64 容器，Rust 1.100.0，自建 FFmpeg 8.1.4 LGPL，2026-12-19 Wave 4 续做） | ✅ 已验证（setup 见 §1.5/§1.6；`ldd` 无 x264/x265） | ✅ **1034 passed / 0 failed**（最终 HEAD `faf8d16` run4，完整 8 门禁全 0，1m19.5s；早前 `38a3a87` run2 为 1009 passed；virtiofs 大小写折叠卷上的 `paths_equal_is_case_sensitive_on_linux` 改为打印原因跳过，ext4 上仍 1 passed） | ✅ fmt / clippy / clippy-evidence | ✅ `scripts/smoke.sh` 在 Linux 走 X server 抓新出现的应用窗口 id（Xvfb 下 `YMAX=235 YAVG=64.1074`；不再抓根窗口）；Wayland：headless cage + grim 截图非空白（1280×720，`YMAX=235`），headless weston 无 `wl_seat` GPUI panic | ✅ `package-linux.sh`：AppDir + `Editroom-0.1.0-linux-aarch64.tar.gz`（`38a3a87` 轮 74,565,945 B；`faf8d16` 轮 74,607,580 B）+ LGPL ffmpeg CLI 捆绑（GPL 前缀 fail-closed 拒绝）+ 校验 + 校验（ldd 无缺失、AppRun 无头导出、Xvfb 窗口非空白）；AppImage 未产出（无 `appimagetool`） | 见 §1.6，证据 `docs/evidence/p2/wave4-platform/` |
 | **Linux**（Ubuntu 22.04 真机，Rust 1.100.0，FFmpeg CLI 4.4.2） | ❌ 缺系统开发库（`ffmpeg-sys-next` 找不到 `libavutil.pc`） | ❌ 同构建；`editroom-project` 58 个测试 ✅ | fmt ✅；clippy ❌（`alsa-sys` 找不到 `alsa.pc`） | ❌ 构建失败，未到 Xvfb | ⚠ 脚本在 172 上跑到 `cargo build` 失败（exit 101），未产出 AppDir | 环境阻塞，见 §1 |
-| **Windows**（`x86_64-pc-windows-msvc` / 交叉 `x86_64-pc-windows-gnu`） | ⚠ 仅配置/交叉 check（`cargo metadata`；`editroom-project`、`editroom-audio`、`editroom-settings` 的 windows-gnu `cargo check` ✅；另用临时交叉检查 crate 对改动的 `sysinfo.rs`/`util.rs`/`history.rs`/`ffmpeg.rs`/整个 `editroom-analysis` 做了 windows-gnu `cargo check` ✅；`editroom-app` 仍停缺 Windows FFmpeg 前缀；见 §2.4/§2.5） | ❌ 未验证（**未在 Windows 实机验证**） | ❌ 未验证 | ❌ 未验证 | ⚠ `package-windows.ps1`（已补拷 `ffmpeg.exe`/`ffprobe.exe` 与 GPL 守卫）仍未运行 | 见 §2（**全部未在 Windows 实机验证**） |
+| **Windows**（`x86_64-pc-windows-msvc` / 交叉 `x86_64-pc-windows-gnu`） | ⚠ 仅配置/交叉 check（`cargo metadata`；`editroom-project`、`editroom-audio`、`editroom-settings` 的 windows-gnu `cargo check` ✅；另用临时交叉检查 crate 对改动的 `sysinfo.rs`/`util.rs`/`history.rs`/`ffmpeg.rs`/整个 `editroom-analysis` 做了 windows-gnu `cargo check` ✅；`editroom-app` 仍停缺 Windows FFmpeg 前缀；见 §2.4/§2.5） | ❌ 未验证（**未在 Windows 实机验证**） | ❌ 未验证 | ❌ 未验证 | ⚠ `package-windows.ps1` 已补严格自包含预检、全部 FFmpeg bin DLL/CLI、许可/NOTICE、SHA256 清单；仍是未运行草稿，实机清单见 `docs/WINDOWS-VALIDATION.md` | 见 §2（**全部未在 Windows 实机验证**） |
 
 证据文件：
 
@@ -324,20 +324,49 @@ exit 0（h264 320x180，StreamCopy remux；包内 CLI 另测 `-c:v libopenh264` 
 `team/app-icon9` 换成真实 AppIcon（256 px，另加 hicolor 目录），但**该轮的 `package-linux.sh` 改动没有在容器里重跑**。
 早期 172 真机尝试（退出码 101，缺系统开发库）记录保留在上方 / `docs/evidence/p2/platform/linux.log`。
 
-### 3.3 Windows：`scripts/package-windows.ps1`（草稿，未运行）
+### 3.3 Windows：`scripts/package-windows.ps1`（自包含打包草稿，未运行）
 
-PowerShell 草稿：`cargo build --release -p editroom-app --target x86_64-pc-windows-msvc` → 在
-`$CARGO_TARGET_DIR\dist\Editroom\` 组装 `Editroom.exe` + `Editroom.ico`（拷贝自
-`crates/editroom-app/assets/app-icon/AppIcon.ico`）+ FFmpeg DLL（从 `-FfmpegDir`/`FFMPEG_DIR` 的 `bin\` 拷贝
-`avcodec-*.dll` 等）与许可证文件 → `Compress-Archive` 成 zip 并打印 sha256。
-`editroom-app/build.rs` 在原生 Windows 构建上通过 `embed-resource`（固定 `=3.0.12`，gpui 0.3.0 在 Windows 上
-已用的同一版本；仅 `target_os = "windows"` 的 build-dependency）把 `AppIcon.rc`/`AppIcon.ico` 嵌进
-`Editroom.exe`（Explorer/任务栏图标）；macOS/Linux 构建不编译也不执行它。build.rs 里的 `cfg!(windows)` 是
-**宿主**平台：从 macOS/Linux 交叉编译 `--target x86_64-pc-windows-msvc` 不会嵌入图标（只有原生 Windows 构建会）；
-旁边的 `Editroom.ico` 不会改变 exe 自身的 Explorer/任务栏图标，只给快捷方式/“更改图标”用。
-**exe 嵌入未在 Windows 实机验证**。
-2026-12-19：脚本补拷贝 `bin\ffmpeg.exe`/`bin\ffprobe.exe` 到 `Editroom.exe` 旁（`locate_ffmpeg()` 先找那里），且若该 CLI 是 GPL/nonfree 构建则拒绝捆绑。**没有在 Windows/PowerShell 上执行过**，也不含 MSI/Inno Setup 安装器（后续可用 WiX/Inno 包装该目录）。
-参数与前置条件见脚本头注与 §2。
+**状态：只做了脚本/文档静态审阅；从未在 Windows 或任何 PowerShell 运行时执行。**
+原生 Windows x64 前置条件：Visual Studio Build Tools 2022（MSVC 链接器、资源编译器、Windows SDK）、Rust
+`1.100.0` + `x86_64-pc-windows-msvc`、LLVM/libclang、`pwsh`，以及带 headers/import libraries/共享 DLL/CLI 的
+LGPL-only FFmpeg 8.x MSVC 前缀（配置要求 `--disable-gpl --disable-nonfree --enable-libopenh264`；
+`FFMPEG_DIR`/pkg-config 供 `ffmpeg-sys-next` 找到它）。完整清单见脚本头注、§2 与
+[`docs/WINDOWS-VALIDATION.md`](WINDOWS-VALIDATION.md)。
+
+调用示例：
+
+```powershell
+pwsh -File scripts/package-windows.ps1 -FfmpegDir C:\deps\ffmpeg-lgpl -Jobs 4
+```
+
+脚本先在 cargo 构建前 fail-closed 预检：`-FfmpegDir`/`FFMPEG_DIR` 必须给出；`bin\` 必须同时有
+`avcodec`/`avformat`/`avutil`/`swscale`/`swresample`/`avfilter`/`avdevice` 七类 DLL 与
+`ffmpeg.exe`/`ffprobe.exe`；两个 CLI 都必须能运行并报告不含 `--enable-gpl`/`--enable-nonfree` 的
+configuration；ffmpeg configuration 还必须含 `--enable-libopenh264`（Windows 没有 VideoToolbox，
+缺软件 H.264 回退直接拒绝）。已知 GPL/nonfree DLL 文件名（x264/x265、libvmaf、libpostproc、libfdk-aac 等）直接拒绝，
+该正则不会误伤 BSD 许可的 `libopenh264`。`LICENSE`/`LICENSE.md`、`COPYING.LGPLv2.1`、
+`COPYING.LGPLv3` 任一缺失也拒绝打包；仓库根 MIT `LICENSE`、图标 `AppIcon.ico` 和上游
+`LICENSE-Editroom.txt` 同样在 cargo 前强制预检。通过后才运行
+`cargo build --release -p editroom-app --target x86_64-pc-windows-msvc`，并在
+`$CARGO_TARGET_DIR\dist\Editroom\` 组装 `Editroom.exe`、`Editroom.ico`、FFmpeg `bin\` 的**全部 DLL**
+（覆盖 CLI 的 avfilter/avdevice/OpenH264 等依赖）、两个 CLI、仓库 `LICENSE`、
+`AppIcon-LICENSE.txt`（Wonder Assembly LLC MIT）与 FFmpeg 许可文本、生成的
+`FFmpeg-NOTICE.txt`（实际版本/configuration + 官方源码 URL，不虚构版权行）和
+`MANIFEST-SHA256.csv`（每个 payload 文件的字节数与 SHA256）。最后生成
+`Editroom-<version>-windows-x64.zip` 与 `.zip.sha256`； staged 文件缺失会非零退出，不再仅警告后继续出包。
+
+图标必须区分两种文件：Explorer/任务栏/Alt-Tab 的 exe 图标来自
+`crates/editroom-app/build.rs` 在**原生 Windows 构建**中通过 `embed-resource`（固定 `=3.0.12`）编译
+`AppIcon.rc`/`AppIcon.ico` 后嵌入的资源；旁边的松散 `Editroom.ico` 只供快捷方式/“更改图标”和参考，
+**不能替代嵌入资源**。build.rs 的 `cfg!(windows)` 指宿主平台，从 macOS/Linux 交叉编译不会嵌入图标。
+实机必须分别核对资源管理器、任务栏与 Alt-Tab 图标。
+
+干净机器验收要求：只把 zip 复制到没有安装 FFmpeg、Path 不含 FFmpeg 的 Windows x64 VM/新用户，
+解压后双击 exe 开窗，检查直接和传递 DLL 的实际解析路径、`ffmpeg.exe -buildconf`，完成导入、30 秒预览、
+MP4/WAV 导出，并保存日志、截图与结果模板。逐项步骤见
+[`docs/WINDOWS-VALIDATION.md`](WINDOWS-VALIDATION.md)；本路报告见
+[`docs/evidence/p2/release-windows15/REPORT.md`](evidence/p2/release-windows15/REPORT.md)。
+**以上构建、脚本运行、图标嵌入、双击运行、依赖解析与导出全部未实机验证**；也不含 MSI/Inno Setup 安装器。
 
 ### 3.4 应用图标（AppIcon）
 
@@ -400,8 +429,10 @@ PowerShell 草稿：`cargo build --release -p editroom-app --target x86_64-pc-wi
   第 37 步失败（诊断跑改两行断言后 206/206 通过）；打包 CLI 依赖系统 `libopenh264.so.7`；打包校验在构建容器里
   做（非干净机器）。
 - Windows：真实机器上的构建/链接/测试/运行/打包全流程；`evidence` 特性（`test-support`）在 Windows 上的解析；
-  `package-windows.ps1` 从未运行；`GetProcessTimes` FFI、`taskkill /T /F`、`%USERPROFILE%`/`%LOCALAPPDATA%`
-  路径只有 windows-gnu `cargo check` 与宿主机单测。
+  `package-windows.ps1` 从未运行（本机也没有 `pwsh`，仅文本静态审阅）；自包含包的干净机器 DLL 解析、
+  双击开窗、图标、导入/预览/MP4/WAV 导出与 GPL 负向夹具全部按 `docs/WINDOWS-VALIDATION.md` 待执行；
+  `GetProcessTimes` FFI、`taskkill /T /F`、`%USERPROFILE%`/`%LOCALAPPDATA%` 路径只有 windows-gnu
+  `cargo check` 与宿主机单测。
 - macOS：打包产物的 GUI 窗口显示（只有 headless 导出冒烟）；发布所需的 LGPL FFmpeg 与公证未做；
   外部终止钩子的问题见 §3.5（Dock 图标 Quit / 注销 / 关机的字面路径未执行，只验证了同一 AppleEvent 的
   `NSRunningApplication.terminate()`；外部终止下未命名工程 Save As 与多标签逐个 Save 未真窗口覆盖）。
