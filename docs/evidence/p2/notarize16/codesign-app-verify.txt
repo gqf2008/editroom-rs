@@ -1,11 +1,11 @@
 --prepared:/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app/Contents/MacOS/ffprobe
 --validated:/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app/Contents/MacOS/ffprobe
+--prepared:/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app/Contents/Frameworks/libswresample.6.dylib
+--validated:/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app/Contents/Frameworks/libswresample.6.dylib
 --prepared:/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app/Contents/Frameworks/libavdevice.62.dylib
 --validated:/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app/Contents/Frameworks/libavdevice.62.dylib
 --prepared:/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app/Contents/MacOS/ffmpeg
 --validated:/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app/Contents/MacOS/ffmpeg
---prepared:/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app/Contents/Frameworks/libswresample.6.dylib
---validated:/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app/Contents/Frameworks/libswresample.6.dylib
 --prepared:/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app/Contents/Frameworks/libavutil.60.dylib
 --validated:/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app/Contents/Frameworks/libavutil.60.dylib
 --prepared:/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app/Contents/Frameworks/libopenh264.8.dylib

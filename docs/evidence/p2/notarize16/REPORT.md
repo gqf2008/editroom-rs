@@ -21,7 +21,7 @@
   （邮箱 → `<APPLE_ID>`，Apple ID / Team ID / 密码 / 签名身份 → `<REDACTED>`）。已扫描
   `docs/evidence/p2/notarize16/`：不含凭据文件内容的任何片段、不含邮箱或签名身份字符串。
 
-## 2. 提交记录（全部 6 次，均为 Accepted）
+## 2. 提交记录（全部 8 次，均为 Accepted）
 
 每次提交的原始 JSON 状态见 [`submissions.json`](submissions.json)。
 
@@ -31,10 +31,13 @@
 | 2 | 用已 staple 的 app 重制、尚未签名的 DMG | `d34d0209-d67a-4812-8419-1f1a267efb8b` | Accepted |
 | 3 | 对 #2 的 DMG 加 Developer ID 签名后（`spctl` 对未签名 DMG 判 `rejected / no usable signature`） | `dd4b851e-b0f8-4a12-b428-c8e134a11770` | Accepted |
 | 4 | `scripts/notarize-macos.sh` 首次端到端试跑：提交 1 已 Accepted，随后本地重制 DMG 时临时文件命名 bug（见 §4） | `5ae67a1e-a670-463c-a7bb-353f15332b36` | Accepted |
-| 5 | 修复后脚本正式运行，提交 1（原 DMG） | `62a9dc0d-b882-4c28-8393-20277834b06d` | Accepted |
-| 6 | 修复后脚本正式运行，提交 2（含 stapled app 的最终 DMG） | `79d2176d-20d0-44c3-b523-d49833ae2438` | Accepted |
+| 5 | 修复文件名 bug 后脚本正式运行，提交 1（原 DMG） | `62a9dc0d-b882-4c28-8393-20277834b06d` | Accepted |
+| 6 | 修复文件名 bug 后脚本正式运行，提交 2（含 stapled app 的 DMG） | `79d2176d-20d0-44c3-b523-d49833ae2438` | Accepted |
+| 7 | 修复 umask 权限 bug 后脚本运行，提交 1（原 DMG） | `37c8196e-1818-4422-b167-3540d6806a91` | Accepted |
+| 8 | 修复 umask 权限 bug 后脚本运行，提交 2（含 stapled app 的最终 DMG） | `3b46418d-82db-47aa-87b1-cf1173f90e66` | Accepted |
 
-最终产物来自 #5/#6 这一轮完整脚本运行；#1–#4 是确认 DMG 上传格式、DMG 签名对 `spctl` 的必要性以及脚本自身排错，
+最终产物来自 #7/#8 这一轮完整脚本运行；#1–#4 是确认 DMG 上传格式、DMG 签名对 `spctl` 的必要性以及脚本自身排错，
+#5/#6 的 DMG 因 §4 的 umask 缺陷（DMG 内 app 权限变为 700/600）被 #7/#8 版本取代，
 均未修改 Apple 侧或系统状态。没有出现 Invalid/Rejected 或 403/协议错误，因此没有 `notarytool log` 取件。
 
 ## 3. 最终产物与验证（`evidence-final` 与 `final-mount` 证据）
@@ -47,10 +50,11 @@
 
 | 项 | 值 |
 | --- | --- |
-| 大小 | **25,151,710 B** |
-| SHA-256 | `d81f7b9ab12b2510762b57500bb8bbd6bc2f95c6b7af7e04316dca4943a23d07`（`DMG-SHA256.txt`） |
+| 大小 | **25,151,708 B** |
+| SHA-256 | `4ed63b8523a54d7e46d6747175f44c330fae1320fc94c6035b597afed8e08158`（`DMG-SHA256.txt`） |
 | app | `/Volumes/DataExt/tmp/cargo-targets/notarize16-fddc15bc/dist/Editroom.app`（已 staple，`Contents/CodeResources` 为装订票据） |
 | 与输入差异 | 输入 25,138,687 B / `c73c4b10…`；最终版本差异来自 app 装订票据、DMG 重建，以及 DMG 的 Developer ID 签名与装订 |
+| 权限 | DMG 与 `DMG-SHA256.txt` 644；DMG 内 app 的 `Contents`/`MacOS`/可执行文件 755、普通文件 644、`CodeResources` 644（`final-app-*-perms.txt`、`codesign-copied-app.txt`） |
 
 验证结果均为命令真实退出码（原始输出在脱敏文件里）：
 
@@ -66,7 +70,7 @@
 | `spctl -a -t open --context context:primary-signature -v <dmg>` | rc 0：`accepted`，`source=Notarized Developer ID`（`spctl-dmg-open.txt`） |
 | `spctl -a -vv <dmg>`（无 `-t open` 语境） | rc 3：`rejected (the code is valid but does not seem to be an app)`（`spctl-dmg-raw.txt`；DMG 不是 app，属预期，DMG 的正确评估命令是上一行） |
 | 挂载 | `hdiutil attach -nobrowse -readonly <dmg>` rc 0，挂载点 `/Volumes/Editroom 0.1.0`，内容为 `Applications -> /Applications` 与 `Editroom.app`（`final-dmg-*.txt`）；`hdiutil detach` rc 0。直接挂到 `/Volumes/DataExt/tmp/…` 下曾返回「权限被拒绝」，改用默认挂载点，未改任何系统设置 |
-| 从 DMG 拷出 app 复验 | 拷贝到外盘目录后 `stapler validate` rc 0、`spctl -a -vv -t exec` rc 0（`accepted` / `source=Notarized Developer ID`）、`codesign --verify --deep --strict` rc 0（`validate-copied-app.txt`、`spctl-copied-app.txt`、`codesign-copied-app.txt`） |
+| 从 DMG 拷出 app 复验 | 拷贝到外盘目录后 `stapler validate` rc 0、`spctl -a -vv -t exec` rc 0（`accepted` / `source=Notarized Developer ID`）、`codesign --verify --deep --strict` rc 0（`validate-copied-app.txt`、`spctl-copied-app.txt`、`codesign-copied-app.txt`）；拷贝后 `Contents/MacOS/editroom-app` 755、目录 755 |
 | 隔离 `env -i` 导出 | 从 DMG 拷出的 app：`--new --import clip-a.mp4 --append --export out.mp4` rc 0、stdout 0 B、输出 424,162 B；包内 ffprobe rc 0：h264 1280×720 + aac，12.000 s（`clean-export-*`） |
 
 脚本最终验证的汇总 JSON 见 [`summary.json`](summary.json)（7 项 check 全部 0）。
@@ -86,9 +90,14 @@
   hdiutil，写 `summary.json` 与 `DMG-SHA256.txt`。第一次提交失败时保留第一份已 staple 的 DMG；第二次失败时保留
   第一份并把被拒候选留在 `.new.dmg`。凭据只存在 shell 变量与临时文件（输出目录下 `.raw`，退出时 trap 清除）；
   所有写入 `--output-dir` 的日志都经过脱敏函数。脚本不打印凭据或签名身份，失败退出非 0。
-- 首次试跑暴露并修复的 bug：重建 DMG 的临时路径曾写成 `<name>.dmg.new`，`hdiutil create` 实际产出
+- 首次试跑暴露并修复的 bug（1）：重建 DMG 的临时路径曾写成 `<name>.dmg.new`，`hdiutil create` 实际产出
   `<name>.dmg.new.dmg`，后续 `codesign` 找不到文件退出 1（提交 #4 已 Accepted 但流程失败）。改为
   `<name>.new.dmg` 后整流程 rc 0（提交 #5/#6）。
+- 第二次自查发现并修复的 bug（2）：脚本开头 `umask 077` 也作用到 `cp -R` 重建的 app 与新建 DMG，使
+  DMG 内目录/可执行文件变成 `700`、`CodeResources` 成为 `600`（并在 `dist` 的 app 装订票据上留下 600）。
+  改为全局 `umask 022`，只对 `$output_dir/.raw` 设 `chmod 700`、对 `.raw/secrets` 设 `chmod 600`；
+  把 `dist/Editroom.app/Contents/CodeResources` 调回 644（模式不影响 `codesign`，重新校验 rc 0）后重跑脚本
+  （提交 #7/#8），重制 DMG 内 app 权限恢复 755/644，`codesign`/`stapler validate`/`spctl` 与隔离导出全部通过。
 - 本地校验：`bash -n scripts/notarize-macos.sh` rc 0、`shellcheck -S warning scripts/notarize-macos.sh` rc 0、
   `scripts/notarize-macos.sh --selftest` rc 0（`option and redaction selftest OK`）、对最终产物 `--preflight` rc 0。
 

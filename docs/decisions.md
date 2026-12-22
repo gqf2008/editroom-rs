@@ -18,9 +18,10 @@
 - **理由**：默认构建路径保持零外部提交，公证只在 Owner 授权的发布动作里显式发生；两次提交覆盖「DMG 内 app 也要
   staple、stapled app 重制 DMG 后需重新公证 DMG」的正规流程；日志脱敏与占位符避免个人信息进入仓库。
 - **结果（2026-12-22，`team/notarize16`）**：脚本端到端 rc 0，两次提交均 Accepted
-  （`62a9dc0d-b882-4c28-8393-20277834b06d`、`79d2176d-20d0-44c3-b523-d49833ae2438`）；最终 DMG 25,151,710 B，
-  SHA-256 `d81f7b9ab12b2510762b57500bb8bbd6bc2f95c6b7af7e04316dca4943a23d07`；app 与 DMG 均 `source=Notarized Developer ID`。
+  （`37c8196e-1818-4422-b167-3540d6806a91`、`3b46418d-82db-47aa-87b1-cf1173f90e66`）；最终 DMG 25,151,708 B，
+  SHA-256 `4ed63b8523a54d7e46d6747175f44c330fae1320fc94c6035b597afed8e08158`；app 与 DMG 均 `source=Notarized Developer ID`。
   证据 `docs/evidence/p2/notarize16/`。
+- **权限**：脚本全局 `umask 022`，只对临时 raw 目录（700）与 secrets 文件（600）收紧；DMG 内 app 为 755/644。
 - **边界**：公证票据绑定本次构建/DMG 字节，重建后需重跑；未在第二台干净 Mac 上做带 quarantine 的断网双击实测，
   未验证 macOS 13 真机或 x86_64；对外发布/打 tag 仍需 Owner 逐次确认。
 

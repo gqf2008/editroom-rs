@@ -1,4 +1,4 @@
-预计CRC32 $08E59121
+预计CRC32 $B44C5A98
 hdiutil: WARNING: 'hdiutil attach -nobrowse -readonly ...' is deprecated. Please use 'diskutil image attach --mountOptions nobrowse --readOnly ...' instead.
 /dev/disk5          	GUID_partition_scheme          	
 /dev/disk5s1        	Apple_APFS                     	

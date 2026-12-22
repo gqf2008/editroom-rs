@@ -25,15 +25,27 @@
       "message": "Processing complete"
     },
     {
-      "step": "script-final-1-dmg-with-unstapled-app",
+      "step": "script-v1-1-dmg-with-unstapled-app",
       "status": "Accepted",
       "id": "62a9dc0d-b882-4c28-8393-20277834b06d",
       "message": "Processing complete"
     },
     {
-      "step": "script-final-2-dmg-with-stapled-app",
+      "step": "script-v1-2-dmg-with-stapled-app",
       "status": "Accepted",
       "id": "79d2176d-20d0-44c3-b523-d49833ae2438",
+      "message": "Processing complete"
+    },
+    {
+      "step": "script-v2-1-dmg-with-unstapled-app",
+      "status": "Accepted",
+      "id": "37c8196e-1818-4422-b167-3540d6806a91",
+      "message": "Processing complete"
+    },
+    {
+      "step": "script-v2-2-dmg-with-stapled-app",
+      "status": "Accepted",
+      "id": "3b46418d-82db-47aa-87b1-cf1173f90e66",
       "message": "Processing complete"
     }
   ]

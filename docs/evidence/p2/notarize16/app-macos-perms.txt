@@ -1,0 +1,6 @@
+total 60440
+drwxr-xr-x@ 5 sqb  staff       160 12月 22 21:34 .
+drwxr-xr-x@ 9 sqb  staff       288 12月 22 21:34 ..
+-rwxr-xr-x@ 1 sqb  staff  30264496 12月 22 21:34 editroom-app
+-rwxr-xr-x@ 1 sqb  staff    441680 12月 22 21:34 ffmpeg
+-rwxr-xr-x@ 1 sqb  staff    237216 12月 22 21:34 ffprobe

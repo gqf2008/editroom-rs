@@ -336,9 +336,9 @@ Info.plist 的 min 为 13.0，主程序/CLI/8 个 dylib 共 **11/11** Mach-O 实
 scripts/notarize-macos.sh   --dmg "$CARGO_TARGET_DIR/dist/Editroom-0.1.0-macos-arm64.dmg"   --app "$CARGO_TARGET_DIR/dist/Editroom.app"   --identity "$MACOS_DEVELOPER_ID_APPLICATION"   --apple-id-file <file> --team-id-file <file> --password-file <file>
 ```
 
-实际结果：两次提交均 `Accepted`（`62a9dc0d-b882-4c28-8393-20277834b06d` 与
-`79d2176d-20d0-44c3-b523-d49833ae2438`）；最终 DMG **25,151,710 B**，SHA-256
-`d81f7b9ab12b2510762b57500bb8bbd6bc2f95c6b7af7e04316dca4943a23d07`；app 与 DMG 的 `stapler validate` rc 0，
+实际结果：两次提交均 `Accepted`（`37c8196e-1818-4422-b167-3540d6806a91` 与
+`3b46418d-82db-47aa-87b1-cf1173f90e66`）；最终 DMG **25,151,708 B**，SHA-256
+`4ed63b8523a54d7e46d6747175f44c330fae1320fc94c6035b597afed8e08158`；app 与 DMG 的 `stapler validate` rc 0，
 `codesign --verify --deep --strict` rc 0，`hdiutil verify` rc 0，
 `spctl -a -vv -t exec Editroom.app` → `accepted` / `source=Notarized Developer ID`，
 `spctl -a -t open --context context:primary-signature -v <dmg>` → `accepted` / `source=Notarized Developer ID`
