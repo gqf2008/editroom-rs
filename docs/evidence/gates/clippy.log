@@ -1,1 +1,10 @@
-    Finished `dev` profile [optimized + debuginfo] target(s) in 0.94s
+    Checking editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-audio)
+    Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-analysis)
+    Checking editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-media)
+    Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-export)
+    Checking editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-render)
+    Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-editor)
+    Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-magic)
+    Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-mcp)
+    Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 4.82s
