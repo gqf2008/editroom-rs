@@ -1,8 +1,12 @@
-    Finished `dev` profile [optimized + debuginfo] target(s) in 0.22s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.23s
 editroom-app: macOS external termination hook installed (applicationShouldTerminate:)
-[swscaler @ 0x75fc8d8000] No accelerated colorspace conversion found from yuv420p to bgra.
-[swscaler @ 0x7601000000] No accelerated colorspace conversion found from yuv420p to bgra.
-2026-12-22 23:59:12.932 editroom-app[61392:152424191] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
-2026-12-22 23:59:13.006 editroom-app[61392:152424191] error messaging the mach port for IMKCFRunLoopWakeUpReliable
-editroom-app: captured 2940x1846 px, 202094 colours -> /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/evidence/editroom-app-window.png
+[swscaler @ 0x78ec6fc000] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0x78e5c00000] No accelerated colorspace conversion found from yuv420p to bgra.
+editroom-app: command selectTool failed: commands need an open project (New ⌘N or Open ⌘O)
+2026-12-23 09:27:55.350 editroom-app[74220:153330838] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+editroom-app: command setOut failed: commands need an open project (New ⌘N or Open ⌘O)
+2026-12-23 09:27:55.401 editroom-app[74220:153330838] error messaging the mach port for IMKCFRunLoopWakeUpReliable
+editroom-app: command delete failed: commands need an open project (New ⌘N or Open ⌘O)
+editroom-app: command delete failed: commands need an open project (New ⌘N or Open ⌘O)
+editroom-app: captured 2940x1846 px, 202095 colours -> /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/evidence/editroom-app-window.png
 SMOKE OK: window rendered a non-blank frame
