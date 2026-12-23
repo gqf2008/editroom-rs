@@ -48,7 +48,7 @@
 #                  `strip`; the release target keeps its debuginfo)
 #   PATCHELF       patchelf executable (default: `patchelf`; required to rewrite
 #                  packaged CLI/library RUNPATHs to $ORIGIN)
-#   SKIP_VERIFY=1  skip the post-package verification (step 6)
+#   SKIP_VERIFY=1  skip the AppDir verification step (step 6)
 #
 # Outputs under $CARGO_TARGET_DIR/dist:
 #   Editroom-<version>-<arch>.AppDir/          AppRun, editroom-app.desktop,
@@ -56,8 +56,9 @@
 #                                              usr/share/icons/hicolor/256x256/apps/,
 #                                              usr/share/licenses/editroom/
 #   Editroom-<version>-linux-<arch>.tar.gz     the AppDir archived
-#   Editroom-<version>-<arch>.AppImage         when appimagetool runs (validated
-#                                              ELF + recorded size/sha256)
+#   Editroom-<version>-<arch>.AppImage         when appimagetool runs (after AppDir
+#                                              verification; validated ELF + size/sha256
+#                                              + --appimage-extract-and-run export)
 #   ldd-<arch>.txt                         source ldd for app/CLI/bundled libs
 #   ldd-bundled-<arch>.txt                  packaged resolution records
 #   bundled-libraries-<arch>.txt            bundled soname -> source manifest
@@ -76,8 +77,8 @@
 #   redistribution FFmpeg must be an LGPL build (ARCHITECTURE.md §8);
 #   GPL/nonfree codec libraries (x264/x265/xvid/vmaf/postproc/fdk-aac/xavs/
 #   vidstab/...) are rejected by soname. Both the bundled CLI configuration
-#   and the app-linked FFmpeg prefix/libavcodec configuration must be LGPL:
-#   missing or --enable-gpl/--enable-nonfree configurations fail the package.
+#   and the app-linked FFmpeg prefix/libavcodec configuration must be LGPL-2.1:
+#   missing, GPL/nonfree/version3 or forbidden-codec configurations fail the package.
 # - License payload under usr/share/licenses/editroom/: Editroom MIT LICENSE and
 #   AppIcon license, FFmpeg COPYING.LGPLv2.1/LICENSE/source offer, OpenH264
 #   copyright/source offer, a generated THIRD-PARTY-NOTICES inventory, and
@@ -101,11 +102,14 @@
 #        every non-base-system library resolves inside the AppDir (`ldd`
 #        with the AppDir's usr/lib);
 #     2. headless export through AppRun (`--new --import <clip> --append
-#        --export <mp4>`) producing a video stream;
-#     3. when `xvfb-run` + x11-utils (xwininfo) + imagemagick (import) +
-#        an ffmpeg CLI are present: the packaged window opens under Xvfb and
-#        the X root grab is non-blank (scripts/lib/x11-capture.sh — gpui
-#        0.3.0 cannot read a frame back on Linux).
+#        --export <mp4>`) producing a video stream, with the fixture encoded by
+#        the bundled ffmpeg (libopenh264) and probed by the bundled ffprobe;
+#     3. when `xvfb-run` + x11-utils (xwininfo) + imagemagick (import) are
+#        present: the packaged window opens under Xvfb and the X root grab is
+#        non-blank (scripts/lib/x11-capture.sh — gpui 0.3.0 cannot read a frame
+#        back on Linux).
+#   Release tar.gz/AppImage are only written after this AppDir verification
+#   passes (SKIP_VERIFY=1 skips verification explicitly).
 # - The icon is the bundled Editroom AppIcon (MIT;
 #   crates/editroom-app/assets/app-icon/): the 256 px PNG is installed as
 #   the AppDir root editroom-app.png and as
@@ -113,6 +117,7 @@
 #   entry's Icon=editroom-app.
 
 set -uo pipefail
+umask 022
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo" || exit 1
@@ -142,6 +147,10 @@ if [ "$status" -ne 0 ]; then
   exit "$status"
 fi
 
+# Make CARGO_TARGET_DIR absolute so AppDir/AppRun paths stay valid after cd in step 6.
+CARGO_TARGET_DIR="$(cd "$CARGO_TARGET_DIR" && pwd -P)" || exit 1
+export CARGO_TARGET_DIR
+
 bin="$CARGO_TARGET_DIR/release/editroom-app"
 if [ ! -x "$bin" ]; then
   echo "package-linux: missing release binary at $bin"
@@ -149,11 +158,22 @@ if [ ! -x "$bin" ]; then
 fi
 
 dist="$CARGO_TARGET_DIR/dist"
+mkdir -p "$dist" || exit 1
+# Never leave release-named archives from an earlier run behind a failed build.
+rm -f "$dist/Editroom-$version-$arch.AppImage" "$dist/Editroom-$version-linux-$arch.tar.gz" || exit 1
 appdir="$dist/Editroom-$version-$arch.AppDir"
-rm -rf "$appdir"
-mkdir -p "$appdir/usr/bin" "$appdir/usr/lib"
+rm -rf "$appdir" || exit 1
+mkdir -p "$appdir/usr/bin" "$appdir/usr/lib" || exit 1
 cp "$bin" "$appdir/usr/bin/editroom-app" || exit 1
 chmod 755 "$appdir/usr/bin/editroom-app"
+
+file_sha256() { # file_sha256 <file>
+  if command -v sha256sum > /dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    shasum -a 256 "$1" | awk '{print $1}'
+  fi
+}
 
 # Strip only the staged copy; the target/release binary keeps its debuginfo.
 strip_tool="${STRIP:-strip}"
@@ -162,7 +182,7 @@ if ! command -v "$strip_tool" > /dev/null 2>&1; then
   exit 1
 fi
 binary_before_size="$(stat -c %s "$appdir/usr/bin/editroom-app")"
-binary_before_sha="$(sha256sum "$appdir/usr/bin/editroom-app" | awk '{print $1}')"
+binary_before_sha="$(file_sha256 "$appdir/usr/bin/editroom-app")" || exit 1
 "$strip_tool" --strip-debug -- "$appdir/usr/bin/editroom-app"
 status=$?
 if [ "$status" -ne 0 ]; then
@@ -170,7 +190,7 @@ if [ "$status" -ne 0 ]; then
   exit "$status"
 fi
 binary_after_size="$(stat -c %s "$appdir/usr/bin/editroom-app")"
-binary_after_sha="$(sha256sum "$appdir/usr/bin/editroom-app" | awk '{print $1}')"
+binary_after_sha="$(file_sha256 "$appdir/usr/bin/editroom-app")" || exit 1
 echo "package-linux: stripped editroom-app copy: bytes $binary_before_size -> $binary_after_size; sha256 $binary_before_sha -> $binary_after_sha"
 
 # Only these base-system libraries remain external. In particular, do not
@@ -211,23 +231,46 @@ is_ffmpeg_runtime_library() { # is_ffmpeg_runtime_library <soname>
   esac
 }
 
-ldd_library_path() { # ldd_library_path <one ldd line>
-  printf '%s\n' "$1" | awk '{ if ($2 == "=>") print $3; else if ($1 ~ /^\//) print $1 }'
-}
-
 bundle_manifest="$dist/bundled-libraries-$arch.txt"
-ffmpeg_bundle_prefix=""
 : > "$bundle_manifest"
 : > "$dist/ldd-$arch.txt"
 
+# Pure-bash ldd line parser: sets ldd_lib to the path after " => " (or a leading
+# absolute path) with the trailing " (0x...)" load address removed, preserving
+# paths that contain spaces and spawning no processes.
+ldd_parse_line() { # ldd_parse_line <line> (sets global ldd_lib)
+  local trimmed
+  case "$1" in
+    *" => "*) ldd_lib="${1#* => }" ;;
+    *)
+      trimmed="${1#"${1%%[![:space:]]*}"}"
+      case "$trimmed" in
+        /*) ldd_lib="$trimmed" ;;
+        *) ldd_lib="" ;;
+      esac ;;
+  esac
+  case "$ldd_lib" in
+    *" (0x"*) ldd_lib="${ldd_lib% *}" ;;
+  esac
+}
+
+# Newline-delimited set of already-verified (soname|source) pairs (bash 3.2+).
+bundle_verified=$'\n'
+
 # Copy every non-base-system library named by an ldd file. A destination
 # collision with different bytes is an error, not something to overwrite.
+# The LGPL CLI prefix carries the same FFmpeg ABI plus OpenH264. Use its
+# libraries for the app too, rather than mixing two same-soname builds: a
+# missing soname in that prefix fails closed instead of silently keeping a
+# different FFmpeg build.
 bundle_libs() { # bundle_libs <ldd_file> <label>
-  local ldd_file="$1" label="$2" line lib name dest
+  local ldd_file="$1" label="$2" line lib name dest pair nl
+  nl=$'\n'
   while IFS= read -r line; do
-    lib="$(ldd_library_path "$line")"
+    ldd_parse_line "$line"
+    lib="$ldd_lib"
     [ -n "$lib" ] || continue
-    name="$(basename "$lib")"
+    name="${lib##*/}"
     if trusted_system_library "$name"; then
       continue
     fi
@@ -235,27 +278,33 @@ bundle_libs() { # bundle_libs <ldd_file> <label>
       echo "package-linux: FAILED: $label resolves forbidden GPL codec library $lib" >&2
       return 1
     fi
-    # The LGPL CLI prefix carries the same FFmpeg ABI plus OpenH264. Use its
-    # libraries for the app too, rather than mixing two same-soname builds.
-    if [ -n "$ffmpeg_bundle_prefix" ] && is_ffmpeg_runtime_library "$name"; then
-      if [ -f "$ffmpeg_bundle_prefix/lib/$name" ]; then
-        lib="$ffmpeg_bundle_prefix/lib/$name"
+    if is_ffmpeg_runtime_library "$name"; then
+      if [ ! -f "$cli_prefix/lib/$name" ]; then
+        echo "package-linux: FAILED: $label needs FFmpeg library $name, which is missing from CLI prefix $cli_prefix/lib (refusing to mix FFmpeg builds)" >&2
+        return 1
       fi
+      lib="$cli_prefix/lib/$name"
     fi
     if [ ! -f "$lib" ]; then
       echo "package-linux: FAILED: $label library does not exist: $lib" >&2
       return 1
     fi
+    pair="$name|$lib"
+    case "$bundle_verified" in
+      *"$nl$pair$nl"*) continue ;;
+    esac
     dest="$appdir/usr/lib/$name"
     if [ -f "$dest" ]; then
       if ! cmp -s "$lib" "$dest"; then
         echo "package-linux: FAILED: different libraries want the same usr/lib/$name ($lib)" >&2
         return 1
       fi
+      bundle_verified="$bundle_verified$pair$nl"
       continue
     fi
     cp -L "$lib" "$dest" || return 1
     printf '%s\t%s\t%s\n' "$name" "$lib" "$label" >> "$bundle_manifest"
+    bundle_verified="$bundle_verified$pair$nl"
     echo "package-linux: bundled $name <- $lib ($label)"
   done < "$ldd_file"
 }
@@ -288,7 +337,19 @@ record_and_bundle() { # record_and_bundle <binary> <label>
 # ldd the app now to locate its FFmpeg prefix, but defer copying until the LGPL
 # CLI guard has selected one consistent FFmpeg runtime prefix.
 record_ldd "$bin" editroom-app || exit 1
-app_ffmpeg_libavcodec="$(awk '$1 ~ /^libavcodec\.so/ && $2 == "=>" { print $3; exit }' "$dist/ldd-editroom-app-$arch.txt")"
+app_ffmpeg_libavcodec=""
+while IFS= read -r ldd_line; do
+  ldd_trimmed="${ldd_line#"${ldd_line%%[![:space:]]*}"}"
+  case "${ldd_trimmed%% *}" in
+    libavcodec.so*)
+      case "$ldd_line" in
+        *" => "*)
+          ldd_parse_line "$ldd_line"
+          app_ffmpeg_libavcodec="$ldd_lib"
+          break ;;
+      esac ;;
+  esac
+done < "$dist/ldd-editroom-app-$arch.txt"
 ffmpeg_lib_dir=""
 if [ -n "$app_ffmpeg_libavcodec" ]; then
   ffmpeg_lib_dir="$(dirname "$app_ffmpeg_libavcodec")"
@@ -301,8 +362,11 @@ check_ffmpeg_configuration() { # check_ffmpeg_configuration <label> <configurati
     return 1
   fi
   case "$config" in
-    *--enable-gpl* | *--enable-nonfree*)
-      echo "package-linux: FAILED: $label is a GPL/nonfree FFmpeg build: $config" >&2
+    *--enable-gpl* | *--enable-nonfree* | *--enable-version3* | \
+    *--enable-libx264* | *--enable-libx265* | *--enable-libxvid* | *--enable-libvmaf* | \
+    *--enable-libfdk-aac* | *--enable-libopencore-amrnb* | *--enable-libopencore-amrwb* | \
+    *--enable-libvo-amrwbenc* | *--enable-libkvazaar*)
+      echo "package-linux: FAILED: $label is a GPL/nonfree/version3 or forbidden-codec FFmpeg build: $config" >&2
       return 1
       ;;
   esac
@@ -313,8 +377,9 @@ check_ffmpeg_configuration() { # check_ffmpeg_configuration <label> <configurati
 # markers, so a GPL libavcodec cannot slip into the app half of the package.
 if [ -n "$app_ffmpeg_libavcodec" ]; then
   if grep -aFq -- '--enable-gpl' "$app_ffmpeg_libavcodec" ||
-      grep -aFq -- '--enable-nonfree' "$app_ffmpeg_libavcodec"; then
-    echo "package-linux: FAILED: app-linked $app_ffmpeg_libavcodec contains GPL/nonfree configuration" >&2
+      grep -aFq -- '--enable-nonfree' "$app_ffmpeg_libavcodec" ||
+      grep -aFq -- '--enable-version3' "$app_ffmpeg_libavcodec"; then
+    echo "package-linux: FAILED: app-linked $app_ffmpeg_libavcodec contains GPL/nonfree/version3 configuration" >&2
     exit 1
   fi
   if [ -n "$ffmpeg_lib_dir" ]; then
@@ -366,16 +431,15 @@ case "$cli_config" in
     exit 1
     ;;
 esac
-ffmpeg_bundle_prefix="$cli_prefix"
-cp "$cli_prefix/bin/ffmpeg" "$appdir/usr/bin/ffmpeg" || exit 1
-chmod 755 "$appdir/usr/bin/ffmpeg"
-if [ -x "$cli_prefix/bin/ffprobe" ]; then
-  cp "$cli_prefix/bin/ffprobe" "$appdir/usr/bin/ffprobe" || exit 1
-  chmod 755 "$appdir/usr/bin/ffprobe"
-else
-  echo "package-linux: warning: $cli_prefix/bin/ffprobe is missing; the package has ffmpeg but no ffprobe (probing and export need one next to ffmpeg or on PATH)" >&2
+if [ ! -x "$cli_prefix/bin/ffprobe" ]; then
+  echo "package-linux: FAILED: $cli_prefix/bin/ffprobe is missing or not executable (self-contained package requires ffprobe next to ffmpeg)" >&2
+  exit 1
 fi
-echo "package-linux: bundled ffmpeg CLI from $cli_prefix/bin (LGPL, OpenH264)"
+cp "$cli_prefix/bin/ffmpeg" "$appdir/usr/bin/ffmpeg" || exit 1
+chmod 755 "$appdir/usr/bin/ffmpeg" || exit 1
+cp "$cli_prefix/bin/ffprobe" "$appdir/usr/bin/ffprobe" || exit 1
+chmod 755 "$appdir/usr/bin/ffprobe" || exit 1
+echo "package-linux: bundled ffmpeg/ffprobe CLI from $cli_prefix/bin (LGPL, OpenH264)"
 
 bundle_libs "$dist/ldd-editroom-app-$arch.txt" editroom-app || exit 1
 
@@ -383,10 +447,14 @@ bundle_libs "$dist/ldd-editroom-app-$arch.txt" editroom-app || exit 1
 # use system-prefix OpenH264. Record both CLIs independently before scanning
 # the closure of all copied libraries.
 for cli in ffmpeg ffprobe; do
-  if [ -f "$appdir/usr/bin/$cli" ]; then
-    record_and_bundle "$appdir/usr/bin/$cli" "$cli" || exit 1
-  fi
+  record_and_bundle "$appdir/usr/bin/$cli" "$cli" || exit 1
 done
+app_libavcodec_soname="$(awk '$1 ~ /^libavcodec\.so/ && $2 == "=>" { print $1; exit }' "$dist/ldd-editroom-app-$arch.txt")"
+cli_libavcodec_soname="$(awk '$1 ~ /^libavcodec\.so/ && $2 == "=>" { print $1; exit }' "$dist/ldd-ffmpeg-$arch.txt")"
+if [ -z "$app_libavcodec_soname" ] || [ "$app_libavcodec_soname" != "$cli_libavcodec_soname" ]; then
+  echo "package-linux: FAILED: app links libavcodec '$app_libavcodec_soname' but bundled CLI links '$cli_libavcodec_soname'; refusing to mix FFmpeg ABIs" >&2
+  exit 1
+fi
 scanned_libs="$dist/.scanned-libraries-$arch"
 : > "$scanned_libs"
 scan_more=1
@@ -522,6 +590,7 @@ if [ -z "$openh264_source" ] || [ -z "$openh264_version" ]; then
   echo "package-linux: FAILED: cannot read Ubuntu source package/version for libopenh264-7" >&2
   exit 1
 fi
+openh264_upstream_version="${openh264_version%%+*}"
 
 cat > "$license_dir/FFmpeg-SOURCE-OFFER.txt" <<EOF
 FFmpeg corresponding-source information
@@ -561,18 +630,18 @@ The installed Ubuntu binary package originates from:
   Ubuntu source page: https://launchpad.net/ubuntu/+source/$openh264_source/$openh264_version
   Ubuntu archive pool: http://archive.ubuntu.com/ubuntu/pool/universe/o/$openh264_source/
   Upstream repository: https://github.com/cisco/openh264
-  Upstream release: https://github.com/cisco/openh264/releases/tag/v2.4.1
+  Upstream release: https://github.com/cisco/openh264/releases/tag/v${openh264_upstream_version}
 
 OpenH264-COPYING retains the Ubuntu copyright file with the BSD-2-Clause
 license text and the other upstream file notices.
 EOF
 
 third_party_license() { # third_party_license <soname>
+  if is_ffmpeg_runtime_library "$1"; then
+    printf '%s' 'LGPL-2.1-or-later (FFmpeg)'
+    return 0
+  fi
   case "$1" in
-    libavcodec.so.* | libavdevice.so.* | libavfilter.so.* | libavformat.so.* | \
-      libavutil.so.* | libswresample.so.* | libswscale.so.*)
-      printf '%s' 'LGPL-2.1-or-later (FFmpeg)'
-      ;;
     libopenh264.so.*) printf '%s' 'BSD-2-Clause' ;;
     libasound.so.*) printf '%s' 'LGPL-2.1-or-later' ;;
     libfreetype.so.*) printf '%s' 'FreeType License (FTL) or GPL-2.0-or-later' ;;
@@ -635,14 +704,6 @@ if [ -z "$ffmpeg_index_version" ]; then
   exit 1
 fi
 
-file_sha256() { # file_sha256 <file>
-  if command -v sha256sum > /dev/null 2>&1; then
-    sha256sum "$1" | awk '{print $1}'
-  else
-    shasum -a 256 "$1" | awk '{print $1}'
-  fi
-}
-
 {
   printf '%s\n' \
     "# Third-party bundled-library license index for Editroom $version ($arch)" \
@@ -653,7 +714,7 @@ file_sha256() { # file_sha256 <file>
   while IFS=$'\t' read -r lib_name lib_source _label; do
     [ -n "$lib_name" ] || continue
     case "$lib_source" in
-      "$ffmpeg_bundle_prefix"/lib/*)
+      "$cli_prefix"/lib/*)
         if is_ffmpeg_runtime_library "$lib_name"; then
           printf '%s\t%s\t%s\t%s\t%s\n' "$lib_name" 'FFmpeg (editroom LGPL build)' "$ffmpeg_index_version" \
             'FFmpeg-LICENSE; FFmpeg-COPYING.LGPLv2.1; FFmpeg-SOURCE-OFFER.txt' "$lib_source"
@@ -772,121 +833,7 @@ exec "$here/usr/bin/editroom-app" "$@"
 APPRUN
 chmod 755 "$appdir/AppRun"
 
-tarfile="$dist/Editroom-$version-linux-$arch.tar.gz"
-tar -C "$dist" -czf "$tarfile" "$(basename "$appdir")"
-status=$?
-if [ "$status" -ne 0 ]; then
-  echo "package-linux: tar failed (exit $status)"
-  exit "$status"
-fi
-echo "package-linux: appdir $appdir"
-echo "package-linux: tar    $tarfile ($(stat -c %s "$tarfile" 2>/dev/null || stat -f %z "$tarfile") bytes)"
-
-tool="${APPIMAGETOOL:-}"
-if [ -z "$tool" ] && command -v appimagetool > /dev/null 2>&1; then
-  tool="$(command -v appimagetool)"
-fi
-if [ -n "$tool" ]; then
-  if [ ! -x "$tool" ]; then
-    echo "package-linux: FAILED: appimagetool is not executable: $tool" >&2
-    exit 1
-  fi
-  if [ -z "${APPIMAGETOOL_SHA256:-}" ]; then
-    echo "package-linux: FAILED: APPIMAGETOOL_SHA256 is required to run appimagetool ($tool); refusing to run an unverified tool" >&2
-    exit 1
-  fi
-  expected_tool_sha256="$(printf '%s' "$APPIMAGETOOL_SHA256" | tr 'A-F' 'a-f')"
-  case "$expected_tool_sha256" in
-    ''|*[!0-9a-f]*)
-      echo "package-linux: FAILED: APPIMAGETOOL_SHA256 is not a hex SHA-256: $APPIMAGETOOL_SHA256" >&2
-      exit 1
-      ;;
-  esac
-  if [ "${#expected_tool_sha256}" -ne 64 ]; then
-    echo "package-linux: FAILED: APPIMAGETOOL_SHA256 must be 64 hex characters (got ${#expected_tool_sha256}): $APPIMAGETOOL_SHA256" >&2
-    exit 1
-  fi
-  tool_sha256="$(file_sha256 "$tool" 2>/dev/null || true)"
-  case "$tool_sha256" in
-    ''|*[!0-9a-f]*)
-      echo "package-linux: FAILED: cannot hash appimagetool: $tool" >&2
-      exit 1
-      ;;
-  esac
-  echo "package-linux: appimagetool $tool (sha256 $tool_sha256)"
-  if [ "$tool_sha256" != "$expected_tool_sha256" ]; then
-    echo "package-linux: FAILED: appimagetool sha256 mismatch: expected $expected_tool_sha256, got $tool_sha256" >&2
-    exit 1
-  fi
-  appimage="$dist/Editroom-$version-$arch.AppImage"
-  rm -f "$appimage"
-  ARCH="$arch" "$tool" "$appdir" "$appimage"
-  status=$?
-  if [ "$status" -ne 0 ]; then
-    rm -f "$appimage"
-    echo "package-linux: FAILED: appimagetool exited $status; removed any partial AppImage" >&2
-    exit "$status"
-  fi
-  if [ ! -s "$appimage" ]; then
-    rm -f "$appimage"
-    echo "package-linux: FAILED: appimagetool produced no output at $appimage" >&2
-    exit 1
-  fi
-  appimage_magic="$(od -An -tx1 -N4 "$appimage" 2>/dev/null | tr -d ' \n')"
-  if [ "$appimage_magic" != "7f454c46" ]; then
-    rm -f "$appimage"
-    echo "package-linux: FAILED: AppImage is not an ELF file (magic: ${appimage_magic:-none})" >&2
-    exit 1
-  fi
-  appimage_size="$(stat -c %s "$appimage" 2>/dev/null || stat -f %z "$appimage" 2>/dev/null || true)"
-  case "$appimage_size" in
-    ''|*[!0-9]*)
-      rm -f "$appimage"
-      echo "package-linux: FAILED: cannot read a numeric AppImage size (${appimage_size:-none})" >&2
-      exit 1
-      ;;
-  esac
-  appdir_kb="$(du -sk "$appdir" 2>/dev/null | awk '{print $1}')"
-  case "$appdir_kb" in
-    ''|*[!0-9]*)
-      rm -f "$appimage"
-      echo "package-linux: FAILED: cannot measure the AppDir size (${appdir_kb:-none})" >&2
-      exit 1
-      ;;
-  esac
-  appdir_bytes=$((appdir_kb * 1024))
-  if [ "$appimage_size" -lt 1048576 ] || [ "$appimage_size" -gt $((appdir_bytes * 2)) ]; then
-    rm -f "$appimage"
-    echo "package-linux: FAILED: AppImage size $appimage_size bytes is not plausible for an AppDir of $appdir_bytes bytes" >&2
-    exit 1
-  fi
-  appimage_sha256="$(file_sha256 "$appimage" 2>/dev/null || true)"
-  case "$appimage_sha256" in
-    ''|*[!0-9a-f]*)
-      rm -f "$appimage"
-      echo "package-linux: FAILED: cannot hash the AppImage: $appimage" >&2
-      exit 1
-      ;;
-  esac
-  if [ "${#appimage_sha256}" -ne 64 ]; then
-    rm -f "$appimage"
-    echo "package-linux: FAILED: AppImage sha256 is not 64 hex characters (${#appimage_sha256}): $appimage" >&2
-    exit 1
-  fi
-  echo "package-linux: AppImage $appimage ($appimage_size bytes, sha256 $appimage_sha256, ELF ok)"
-else
-  echo "package-linux: appimagetool not found; AppDir and tar.gz are ready."
-  echo "  Verified pinned aarch64 tool (AppImageKit continuous release asset, 2023-03-08):"
-  echo "  https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-aarch64.AppImage"
-  echo "  Check its SHA-256 (see docs/PLATFORM.md §3.2), then run:"
-  echo "  APPIMAGETOOL=/path/to/appimagetool-aarch64.AppImage APPIMAGETOOL_SHA256=<sha> ARCH=$arch scripts/package-linux.sh"
-  if [ "${REQUIRE_APPIMAGE:-0}" = "1" ]; then
-    echo "package-linux: REQUIRE_APPIMAGE=1 but appimagetool is missing"
-    exit 1
-  fi
-fi
-
-# 6. Verify the package itself (the AppDir, which the tar/AppImage wrap).
+# 6. Verify the assembled AppDir before writing tar.gz/AppImage (SKIP_VERIFY=1 skips this step).
 verify_fail=0
 if [ "${SKIP_VERIFY:-0}" != "1" ]; then
   verify_dir="$dist/verify"
@@ -912,9 +859,10 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
     fi
     outside=""
     while IFS= read -r line; do
-      lib="$(ldd_library_path "$line")"
+      ldd_parse_line "$line"
+      lib="$ldd_lib"
       [ -n "$lib" ] || continue
-      if trusted_system_library "$(basename "$lib")"; then
+      if trusted_system_library "${lib##*/}"; then
         continue
       fi
       case "$lib" in
@@ -972,15 +920,17 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
     echo "package-linux: verify FAILED: missing third-party license index: usr/share/licenses/editroom/third-party/INDEX.txt" >&2
     verify_fail=1
   else
+    lic_index_ok=1
     indexed_names="$(grep -v '^#' "$verify_tp_index" | cut -f1 | LC_ALL=C sort)"
     expected_names="$(cut -f1 "$bundle_manifest" | LC_ALL=C sort)"
     if [ "$indexed_names" != "$expected_names" ]; then
       echo "package-linux: verify FAILED: third-party/INDEX.txt does not cover exactly the bundled libraries" >&2
       verify_fail=1
+      lic_index_ok=0
     fi
     while IFS=$'\t' read -r idx_soname _ _ idx_files _; do
       case "$idx_soname" in ''|'#'*) continue ;; esac
-      [ -n "$idx_files" ] || { echo "package-linux: verify FAILED: INDEX row without files: $idx_soname" >&2; verify_fail=1; continue; }
+      [ -n "$idx_files" ] || { echo "package-linux: verify FAILED: INDEX row without files: $idx_soname" >&2; verify_fail=1; lic_index_ok=0; continue; }
       IFS=';' read -ra idx_file_list <<< "$idx_files"
       for idx_file in "${idx_file_list[@]}"; do
         idx_file="$(printf '%s' "$idx_file" | sed 's/^ *//; s/ *$//')"
@@ -988,68 +938,52 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
         if [ ! -s "$verify_licenses/$idx_file" ]; then
           echo "package-linux: verify FAILED: INDEX $idx_soname references missing/empty $idx_file" >&2
           verify_fail=1
+          lic_index_ok=0
         fi
       done
     done < "$verify_tp_index"
-    if [ ! -d "$verify_licenses/third-party" ]; then
-      echo "package-linux: verify FAILED: third-party license directory is missing" >&2
-      verify_fail=1
-    else
+    if [ "$lic_index_ok" -eq 1 ]; then
       echo "package-linux: verify: third-party/INDEX.txt covers $(printf '%s\n' "$expected_names" | grep -c .) bundled libraries; copyright files present"
     fi
   fi
 
-  # 6b. Headless export through AppRun (no display needed).
-  verify_ffmpeg="$(command -v ffmpeg || true)"
-  # ffprobe from the same folder as the ffmpeg CLI, else the AppDir's own,
-  # else PATH (not the host's unrelated ffprobe when the fixture CLI has one).
-  verify_ffprobe=""
-  if [ -n "$verify_ffmpeg" ] && [ -x "$(dirname "$verify_ffmpeg")/ffprobe" ]; then
-    verify_ffprobe="$(dirname "$verify_ffmpeg")/ffprobe"
-  elif [ -x "$appdir/usr/bin/ffprobe" ]; then
-    verify_ffprobe="$appdir/usr/bin/ffprobe"
-  elif command -v ffprobe > /dev/null 2>&1; then
-    verify_ffprobe="$(command -v ffprobe)"
-  fi
-  if [ -z "$verify_ffmpeg" ]; then
-    echo "package-linux: verify: SKIPPED headless export (no ffmpeg CLI on PATH to build the fixture)"
+  # 6b. Headless export through AppRun (no display needed): fixture and probe
+  # both use bundled tools so verification never depends on host ffmpeg/libx264
+  # or host ffprobe (the app looks for ffprobe next to its ffmpeg at runtime).
+  clip="$verify_dir/clip.mp4"
+  env -u LD_LIBRARY_PATH "$appdir/usr/bin/ffmpeg" -y -hide_banner -loglevel error \
+    -f lavfi -i "testsrc2=size=320x180:rate=30" -t 2 -c:v libopenh264 -pix_fmt yuv420p -g 30 \
+    "$clip" || { echo "package-linux: verify FAILED: cannot build fixture clip with bundled ffmpeg" >&2; verify_fail=1; }
+  if [ ! -s "$clip" ]; then
+    verify_fail=1
   else
-    clip="$verify_dir/clip.mp4"
-    "$verify_ffmpeg" -y -hide_banner -loglevel error \
-      -f lavfi -i "testsrc2=size=320x180:rate=30" -t 2 -c:v libx264 -pix_fmt yuv420p -g 30 \
-      "$clip" || { echo "package-linux: verify FAILED: cannot build the fixture clip" >&2; verify_fail=1; }
-    if [ -f "$clip" ]; then
-      out_mp4="$verify_dir/out.mp4"
-      rm -f "$out_mp4"
-      ( cd "$verify_dir" && EDITROOM_SETTINGS_PATH="$verify_dir/settings.json" \
-          "$appdir/AppRun" --new --import "$clip" --append --export "$out_mp4" ) \
-        > "$verify_dir/export.stdout" 2> "$verify_dir/export.log"
-      export_rc=$?
-      echo "package-linux: verify: AppRun headless export exit $export_rc (log $verify_dir/export.log)"
-      if [ "$export_rc" -ne 0 ] || [ ! -s "$out_mp4" ]; then
-        echo "package-linux: verify FAILED: headless export through AppRun (exit $export_rc)" >&2
-        tail -5 "$verify_dir/export.log" >&2
+    out_mp4="$verify_dir/out.mp4"
+    rm -f "$out_mp4"
+    ( cd "$verify_dir" && EDITROOM_SETTINGS_PATH="$verify_dir/settings.json" \
+        "$appdir/AppRun" --new --import "$clip" --append --export "$out_mp4" ) \
+      > "$verify_dir/export.stdout" 2> "$verify_dir/export.log"
+    export_rc=$?
+    echo "package-linux: verify: AppRun headless export exit $export_rc (log $verify_dir/export.log)"
+    if [ "$export_rc" -ne 0 ] || [ ! -s "$out_mp4" ]; then
+      echo "package-linux: verify FAILED: headless export through AppRun (exit $export_rc)" >&2
+      tail -5 "$verify_dir/export.log" >&2
+      verify_fail=1
+    elif [ -s "$verify_dir/export.stdout" ]; then
+      echo "package-linux: verify FAILED: AppRun headless export polluted stdout (see export.stdout)" >&2
+      verify_fail=1
+    else
+      probe_out="$(env -u LD_LIBRARY_PATH "$appdir/usr/bin/ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 "$out_mp4" 2> /dev/null || true)"
+      echo "package-linux: verify: exported video stream ${probe_out:-<none>} ($(stat -c %s "$out_mp4" 2> /dev/null || echo 0) bytes, bundled ffprobe)"
+      if [ -z "$probe_out" ]; then
+        echo "package-linux: verify FAILED: bundled ffprobe found no video stream in the export" >&2
         verify_fail=1
-      elif [ -s "$verify_dir/export.stdout" ]; then
-        echo "package-linux: verify FAILED: AppRun headless export polluted stdout (see export.stdout)" >&2
-        verify_fail=1
-      elif [ -z "$verify_ffprobe" ]; then
-        echo "package-linux: verify FAILED: no ffprobe to check the exported file (not next to $verify_ffmpeg, not in the AppDir, not on PATH)" >&2
-        verify_fail=1
-      else
-        probe_out="$("$verify_ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 "$out_mp4" 2> /dev/null || true)"
-        echo "package-linux: verify: exported video stream ${probe_out:-<none>} ($(stat -c %s "$out_mp4" 2> /dev/null || echo 0) bytes, ffprobe $verify_ffprobe)"
-        if [ -z "$probe_out" ]; then
-          echo "package-linux: verify FAILED: the exported file has no video stream" >&2
-          verify_fail=1
-        fi
       fi
     fi
   fi
 
   # 6c. The packaged window opens under Xvfb and the grab is non-blank.
   if [ -n "$(command -v xvfb-run || true)" ] && [ -n "$(command -v import || true)" ] \
-      && [ -n "$(command -v xwininfo || true)" ] && [ -n "$verify_ffmpeg" ] && [ -f "$verify_dir/clip.mp4" ]; then
+      && [ -n "$(command -v xwininfo || true)" ] && [ -f "$verify_dir/clip.mp4" ]; then
     # shellcheck source=lib/x11-capture.sh
     . "$repo/scripts/lib/x11-capture.sh"
     gui_png="$verify_dir/app-window.png"
@@ -1077,7 +1011,7 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
       ' "$appdir/AppRun" "$verify_dir/clip.mp4" "$gui_log" "$gui_png"
     )
     gui_rc=$?
-    ymax="$(x11_ymax "$gui_png" 2>/dev/null || true)"
+    ymax="$(PATH="$PATH:$appdir/usr/bin" x11_ymax "$gui_png" 2>/dev/null || true)"
     if [ "$gui_rc" -eq 0 ] && [ -s "$gui_png" ] && x11_nonblank "${ymax:-}"; then
       echo "package-linux: verify: packaged window opened and painted under Xvfb (X root grab YMAX=$ymax)"
     else
@@ -1085,11 +1019,150 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
       verify_fail=1
     fi
   else
-    echo "package-linux: verify: SKIPPED packaged-window check (needs xvfb-run, xwininfo, import, an ffmpeg CLI)"
+    echo "package-linux: verify: SKIPPED packaged-window check (needs xvfb-run, xwininfo, import)"
   fi
 fi
 if [ "$verify_fail" -ne 0 ]; then
-  echo "package-linux: FAILED (verification; the package is in $dist)"
+  echo "package-linux: FAILED (verification; no release archives produced)" >&2
   exit 1
+fi
+
+# Emit release archives only after AppDir verification (or explicit SKIP_VERIFY=1).
+tarfile="$dist/Editroom-$version-linux-$arch.tar.gz"
+rm -f "$tarfile"
+tar -C "$dist" -czf "$tarfile" "$(basename "$appdir")"
+status=$?
+if [ "$status" -ne 0 ]; then
+  rm -f "$tarfile"
+  echo "package-linux: tar failed (exit $status)" >&2
+  exit "$status"
+fi
+echo "package-linux: appdir $appdir"
+echo "package-linux: tar    $tarfile ($(stat -c %s "$tarfile" 2>/dev/null || stat -f %z "$tarfile") bytes)"
+
+tool="${APPIMAGETOOL:-}"
+if [ -z "$tool" ] && command -v appimagetool > /dev/null 2>&1; then
+  tool="$(command -v appimagetool)"
+fi
+appimage="$dist/Editroom-$version-$arch.AppImage"
+rm -f "$appimage" || exit 1
+if [ -n "$tool" ]; then
+  if [ ! -x "$tool" ]; then
+    echo "package-linux: FAILED: appimagetool is not executable: $tool" >&2
+    exit 1
+  fi
+  if [ -z "${APPIMAGETOOL_SHA256:-}" ]; then
+    echo "package-linux: FAILED: APPIMAGETOOL_SHA256 is required to run appimagetool ($tool); refusing to run an unverified tool" >&2
+    exit 1
+  fi
+  expected_tool_sha256="$(printf '%s' "$APPIMAGETOOL_SHA256" | tr 'A-F' 'a-f')"
+  case "$expected_tool_sha256" in
+    ''|*[!0-9a-f]*)
+      echo "package-linux: FAILED: APPIMAGETOOL_SHA256 is not a hex SHA-256: $APPIMAGETOOL_SHA256" >&2
+      exit 1
+      ;;
+  esac
+  if [ "${#expected_tool_sha256}" -ne 64 ]; then
+    echo "package-linux: FAILED: APPIMAGETOOL_SHA256 must be 64 hex characters (got ${#expected_tool_sha256}): $APPIMAGETOOL_SHA256" >&2
+    exit 1
+  fi
+  tool_sha256="$(file_sha256 "$tool" 2>/dev/null || true)"
+  case "$tool_sha256" in
+    ''|*[!0-9a-f]*)
+      echo "package-linux: FAILED: cannot hash appimagetool: $tool" >&2
+      exit 1
+      ;;
+  esac
+  echo "package-linux: appimagetool $tool (sha256 $tool_sha256)"
+  if [ "$tool_sha256" != "$expected_tool_sha256" ]; then
+    echo "package-linux: FAILED: appimagetool sha256 mismatch: expected $expected_tool_sha256, got $tool_sha256" >&2
+    exit 1
+  fi
+  ARCH="$arch" "$tool" "$appdir" "$appimage"
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    rm -f "$appimage"
+    echo "package-linux: FAILED: appimagetool exited $status; removed any partial AppImage" >&2
+    exit "$status"
+  fi
+  if [ ! -s "$appimage" ]; then
+    rm -f "$appimage"
+    echo "package-linux: FAILED: appimagetool produced no output at $appimage" >&2
+    exit 1
+  fi
+  appimage_magic="$(od -An -tx1 -N4 "$appimage" 2>/dev/null | tr -d ' \n')"
+  if [ "$appimage_magic" != "7f454c46" ]; then
+    rm -f "$appimage"
+    echo "package-linux: FAILED: AppImage is not an ELF file (magic: ${appimage_magic:-none})" >&2
+    exit 1
+  fi
+  appimage_size="$(stat -c %s "$appimage" 2>/dev/null || stat -f %z "$appimage" 2>/dev/null || true)"
+  case "$appimage_size" in
+    ''|*[!0-9]*)
+      rm -f "$appimage"
+      echo "package-linux: FAILED: cannot read a numeric AppImage size (${appimage_size:-none})" >&2
+      exit 1
+      ;;
+  esac
+  appdir_kb="$(du -sk "$appdir" 2>/dev/null | awk '{print $1}')"
+  case "$appdir_kb" in
+    ''|*[!0-9]*)
+      rm -f "$appimage"
+      echo "package-linux: FAILED: cannot measure the AppDir size (${appdir_kb:-none})" >&2
+      exit 1
+      ;;
+  esac
+  appdir_bytes=$((appdir_kb * 1024))
+  if [ "$appimage_size" -lt 1048576 ] || [ "$appimage_size" -gt $((appdir_bytes * 2)) ]; then
+    rm -f "$appimage"
+    echo "package-linux: FAILED: AppImage size $appimage_size bytes is not plausible for an AppDir of $appdir_bytes bytes" >&2
+    exit 1
+  fi
+  appimage_sha256="$(file_sha256 "$appimage" 2>/dev/null || true)"
+  case "$appimage_sha256" in
+    ''|*[!0-9a-f]*)
+      rm -f "$appimage"
+      echo "package-linux: FAILED: cannot hash the AppImage: $appimage" >&2
+      exit 1
+      ;;
+  esac
+  if [ "${#appimage_sha256}" -ne 64 ]; then
+    rm -f "$appimage"
+    echo "package-linux: FAILED: AppImage sha256 is not 64 hex characters (${#appimage_sha256}): $appimage" >&2
+    exit 1
+  fi
+  echo "package-linux: AppImage $appimage ($appimage_size bytes, sha256 $appimage_sha256, ELF ok)"
+  if [ "${SKIP_VERIFY:-0}" != "1" ]; then
+    # Functional check of the AppImage itself (no FUSE needed; runtime flag
+    # --appimage-extract-and-run is verified in docs/PLATFORM.md §3.2).
+    ai_verify_dir="$dist/verify-appimage"
+    rm -rf "$ai_verify_dir"
+    mkdir -p "$ai_verify_dir" || exit 1
+    (
+      cd "$ai_verify_dir" || exit 1
+      env -u LD_LIBRARY_PATH EDITROOM_SETTINGS_PATH="$ai_verify_dir/settings.json" \
+        "$appimage" --appimage-extract-and-run --new --import "$dist/verify/clip.mp4" --append \
+        --export "$ai_verify_dir/out.mp4" > "$ai_verify_dir/stdout.txt" 2> "$ai_verify_dir/export.log"
+    )
+    ai_rc=$?
+    if [ "$ai_rc" -ne 0 ] || [ ! -s "$ai_verify_dir/out.mp4" ] || [ -s "$ai_verify_dir/stdout.txt" ]; then
+      rm -f "$appimage"
+      echo "package-linux: FAILED: AppImage --appimage-extract-and-run export failed (exit $ai_rc; log $ai_verify_dir/export.log)" >&2
+      tail -5 "$ai_verify_dir/export.log" >&2
+      exit 1
+    fi
+    rm -rf "$ai_verify_dir/squashfs-root"
+    echo "package-linux: verify: AppImage --appimage-extract-and-run headless export OK"
+  fi
+else
+  echo "package-linux: appimagetool not found; AppDir and tar.gz are ready."
+  echo "  Verified pinned aarch64 tool (AppImageKit continuous release asset, 2023-03-08):"
+  echo "  https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-aarch64.AppImage"
+  echo "  Check its SHA-256 (see docs/PLATFORM.md §3.2), then run:"
+  echo "  APPIMAGETOOL=/path/to/appimagetool-aarch64.AppImage APPIMAGETOOL_SHA256=<sha> ARCH=$arch scripts/package-linux.sh"
+  if [ "${REQUIRE_APPIMAGE:-0}" = "1" ]; then
+    echo "package-linux: REQUIRE_APPIMAGE=1 but appimagetool is missing"
+    exit 1
+  fi
 fi
 exit 0

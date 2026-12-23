@@ -350,8 +350,12 @@ scripts/notarize-macos.sh   --dmg "$CARGO_TARGET_DIR/dist/Editroom-0.1.0-macos-a
 ### 3.2 Linux：`scripts/package-linux.sh` + AppImage
 
 ```bash
-CARGO_JOBS=4 CARGO_TARGET_DIR=$HOME/editroom-linux/target scripts/package-linux.sh
-APPIMAGETOOL=/path/to/appimagetool APPIMAGETOOL_SHA256=<sha256> scripts/package-linux.sh   # 有 appimagetool 时顺便出 AppImage
+# 通用 dpkg/Ubuntu 24.04 主机：FFMPEG_CLI_PREFIX 指向带 --enable-libopenh264 的 FFmpeg 8.1.4 LGPL 前缀
+CARGO_JOBS=4 CARGO_TARGET_DIR=<外盘>/target FFMPEG_CLI_PREFIX=/path/to/ffmpeg-lgpl-cli scripts/package-linux.sh
+# 在 scripts/linux-colima.sh 容器内（/opt/ffmpeg 无 libopenh264，发布 CLI 在 /opt/ffmpeg-cli；PKG_CONFIG_PATH 需显式给）：
+PKG_CONFIG_PATH=/opt/ffmpeg/lib/pkgconfig FFMPEG_CLI_PREFIX=/opt/ffmpeg-cli \
+  CARGO_JOBS=4 CARGO_TARGET_DIR=<外盘 LINUX_DIR>/vm/target scripts/package-linux.sh
+APPIMAGETOOL=/path/to/appimagetool APPIMAGETOOL_SHA256=<sha256> scripts/package-linux.sh   # 有 appimagetool 时顺便出 AppImage（SHA-256 必填）
 REQUIRE_APPIMAGE=1 scripts/package-linux.sh                   # 没有 appimagetool 就判失败
 ```
 
@@ -375,10 +379,10 @@ CLI configure 行）、`OpenH264-COPYING`、`OpenH264-SOURCE-OFFER.txt`、`THIRD
 `usr/share/licenses/editroom/third-party/<pkg>/copyright`，`third-party/INDEX.txt` 记录
 soname → 包名/版本/版权文件/随包来源与版权文件 sha256；7 个 FFmpeg 运行时库来自钉死的 LGPL 源码构建，索引指向
 `FFmpeg-LICENSE`/`FFmpeg-COPYING.LGPLv2.1`/`FFmpeg-SOURCE-OFFER.txt`；任一随包库找不到所属包、版权文件为空或索引缺行
-即 fail-closed → `tar -czf` 成 `Editroom-<ver>-linux-<arch>.tar.gz` → 若 `appimagetool` 在 PATH 或 `APPIMAGETOOL`
+即 fail-closed → 先跑第 6 步 AppDir 验证（ldd/许可索引/包内 ffmpeg+ffprobe 无头导出/Xvfb 窗口；`SKIP_VERIFY=1` 显式跳过）通过后再产出归档 → `tar -czf` 成 `Editroom-<ver>-linux-<arch>.tar.gz` → 若 `appimagetool` 在 PATH 或 `APPIMAGETOOL`
 指定则（先校验可执行、打印 sha256、`APPIMAGETOOL_SHA256` **必需**——未设置/非 64 位十六进制/不符即失败，绝不运行未校验工具）`ARCH=<arch> appimagetool <AppDir>
 <Editroom-<ver>-<arch>.AppImage>`；失败时删除半成品并报错，成功后校验 ELF 魔数（`7f 45 4c 46`）与大小合理
-（≥1 MiB 且 ≤ 2×AppDir 体积），打印大小与 sha256；没有 `appimagetool` 则打印获取与运行命令（脚本不自动下载，
+（≥1 MiB 且 ≤ 2×AppDir 体积），打印大小与 sha256，并在未设 `SKIP_VERIFY=1` 时对 AppImage 自身跑 `--appimage-extract-and-run` 无头导出校验（失败删 AppImage 并报错）；旧 AppImage/tar.gz 在每次运行开始即清除，避免残留上次产物；没有 `appimagetool` 则打印获取与运行命令（脚本不自动下载，
 `REQUIRE_APPIMAGE=1` 才判失败）。
 
 **固定版本 appimagetool（不随仓库、不自动下载）**：验证用 aarch64 工具固定为 AppImageKit `continuous` release 的

@@ -51,7 +51,12 @@ def version_key(version: str) -> tuple:
 def load_metadata() -> dict:
     try:
         proc = subprocess.run(
-            METADATA_CMD, cwd=ROOT, capture_output=True, text=True, check=False
+            METADATA_CMD,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
         )
     except FileNotFoundError:
         print("gen-third-party-notices: cargo not found in PATH", file=sys.stderr)
