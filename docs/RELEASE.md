@@ -24,7 +24,7 @@ macOS DMG、Linux AppImage、Linux tar.gz；其它托管/应用商店未授权�
 
 ## 1. 版本号、CHANGELOG 与发布说明
 
-1. **版本号**：SemVer（`MAJOR.MINOR.PATCH`）。当前是尚未发布的 `0.1.0`；如需升版，由 Owner
+1. **版本号**：SemVer（`MAJOR.MINOR.PATCH`）。当前 `0.1.0` 已发布（后续新版本在 Owner 确认发布前均为未发布状态）；如需升版，由 Owner
    确认后在 `Cargo.toml` 的 `[workspace.package] version` 更新，并同步 `Cargo.lock` 与
    各 `editroom-*` crate 的版本引用（不改变公开 API 契约，除经评审的变更外）。
 2. **CHANGELOG**：遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 结构；
@@ -107,12 +107,20 @@ validate/spctl/codesign/hdiutil。结果：两次提交 Accepted（`37c8196e…`
 
 ### 3.2 Linux：自包含 AppDir + tar.gz + AppImage
 
-在 Linux 构建环境（如 `scripts/linux-colima.sh` 的 Ubuntu 24.04 arm64 容器，系统需 FFmpeg
-开发库与 GPUI 窗口开发库）中：
+在 Ubuntu 24.04 / dpkg 构建环境（脚本许可来源映射依赖 `dpkg`/`dpkg-query` 与 `patchelf`，并硬性要求
+FFmpeg **8.1.4**、`--enable-libopenh264`、无 `--enable-gpl`/`--enable-nonfree`/`--enable-version3` 的
+CLI 前缀；非标准位置前缀需显式传 `FFMPEG_CLI_PREFIX`）中：
 
 ```bash
-CARGO_JOBS=4 CARGO_TARGET_DIR=$HOME/editroom-linux/target scripts/package-linux.sh
-APPIMAGETOOL=/path/to/appimagetool scripts/package-linux.sh   # 有固定版本工具时产出 AppImage
+# 通用 dpkg Linux 主机（CARGO_TARGET_DIR 用外盘绝对路径；FFMPEG_CLI_PREFIX 指带 libopenh264 的前缀）：
+CARGO_JOBS=4 CARGO_TARGET_DIR=<外盘>/target FFMPEG_CLI_PREFIX=/path/to/ffmpeg-lgpl-cli scripts/package-linux.sh
+
+# 在 scripts/linux-colima.sh 的容器内：链接用 /opt/ffmpeg（无 libopenh264），发布 CLI 前缀为 /opt/ffmpeg-cli；
+# 必须同时给 PKG_CONFIG_PATH（容器 ENV 未设，apt 也未装系统 libav*-dev）和外盘挂载路径上的 CARGO_TARGET_DIR：
+PKG_CONFIG_PATH=/opt/ffmpeg/lib/pkgconfig FFMPEG_CLI_PREFIX=/opt/ffmpeg-cli \
+  CARGO_JOBS=4 CARGO_TARGET_DIR=<外盘 LINUX_DIR>/vm/target scripts/package-linux.sh
+
+APPIMAGETOOL=/path/to/appimagetool APPIMAGETOOL_SHA256=<64位十六进制sha256> scripts/package-linux.sh  # 产出 AppImage（SHA-256 必填）
 REQUIRE_APPIMAGE=1 scripts/package-linux.sh                   # 无 appimagetool 直接判失败
 ```
 
@@ -123,12 +131,12 @@ REQUIRE_APPIMAGE=1 scripts/package-linux.sh                   # 无 appimagetool
 - `Editroom-<version>-linux-<arch>.tar.gz`
 - `Editroom-<version>-<arch>.AppImage`（当前已产出：34,775,424 B，SHA-256
   `c7d9ce0cfa7d8003a73e656afcfc6f19810536fbdec1d45ad24898c14a1fa0ee`；固定 AppImageKit
-  `continuous` asset + 写死 `APPIMAGETOOL_SHA256`，指定/找到工具时必须提供且匹配，否则 fail-closed）
+  `continuous` asset + 调用方必填的 `APPIMAGETOOL_SHA256`（脚本不内置哈希常量，但指定或找到工具时缺失/不符即 fail-closed）
 - `ldd-<arch>.txt`、`ldd-bundled-<arch>.txt`、`bundled-libraries-<arch>.txt`
 
-验收点：GPL 守卫 fail-closed（CLI/App 两侧 FFmpeg 配置与禁用库名，`--enable-gpl` 前缀必须拒绝）；
+验收点：GPL/version3 守卫 fail-closed（CLI/App 两侧 FFmpeg 配置与禁用库名，`--enable-gpl`/`--enable-version3` 前缀必须拒绝）；
 `ldd` 无 `not found` 且所有非基础系统库落在 AppDir；`$ORIGIN` RUNPATH 使直接 CLI 不需
-`LD_LIBRARY_PATH`；9 个许可/来源文件 + `third-party/`（23 个随包库 = 15 个 Ubuntu 包 copyright
+`LD_LIBRARY_PATH`（AppDir 验证通过后才产出 tar.gz/AppImage；脚本随后对 AppImage 自身跑 `--appimage-extract-and-run` 导出校验）；9 个许可/来源文件 + `third-party/`（23 个随包库 = 15 个 Ubuntu 包 copyright
 全文 + 7 个 FFmpeg 源码构建库指向 FFmpeg 文本，`INDEX.txt` 精确覆盖，fail-closed）；在**干净、
 无网络、无系统 FFmpeg** 的 `ubuntu:24.04` 容器中跑 AppRun 无头导出（stdout 0 B）、强制重编码
 （`libopenh264`）与包内 ffprobe；AppImage 以 `--appimage-extract-and-run`/`APPIMAGE_EXTRACT_AND_RUN=1`
@@ -193,8 +201,9 @@ pwsh -File scripts/package-windows.ps1 -FfmpegDir C:\deps\ffmpeg-lgpl -Jobs 4
   `Cargo.lock` 后必须重新生成并提交该文件；版本号变更后同样需要重新生成 `THIRD-PARTY-RUST.md`
   并提交（门禁/发布前执行 `--check`）。`scripts/gates.sh` 目前未包含该 `--check`，需单独执行；
   本分支不修改 `gates.sh`。
-- 该清单是**元数据清单，不是法律意见**：上游 copyright 文本完整性、OpenH264 专利条款、
-  Linux 23 个随包库许可全文与最终法务审核仍待发布前完成（issue 47、`docs/PLATFORM.md` §4）。
+- 该清单是**元数据清单，不是法律意见**：上游 copyright 文本完整性、Rust crate 许可文本随包（本清单在仓库内，尚未随包打入二进制产物）、
+  OpenH264 专利条款与最终法务审核仍未完成（v0.1.0 已发布，列 issue 47 后续跟踪与 `docs/PLATFORM.md` §4；
+  随包共享库的 15 份 Ubuntu copyright 与 7 个 FFmpeg 许可文本映射已按上文随包）。
   不得为了绕开检查删除/放宽 `NOASSERTION` 统计或隐藏告警。
 
 ## 5. 打 tag 与对外发布（已执行，Owner 确认）

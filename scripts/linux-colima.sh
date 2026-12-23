@@ -292,8 +292,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && mkdir -p /opt/ffmpeg /opt/ffmpeg-cli && chown builder:builder /opt/ffmpeg /opt/ffmpeg-cli
 USER builder
 WORKDIR /home/builder
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
-      --default-toolchain 1.100.0 --profile minimal --component rustfmt --component clippy
+RUN curl --proto '=https' --tlsv1.2 -sSf -o /tmp/rustup-init.sh https://sh.rustup.rs \
+    && sh /tmp/rustup-init.sh -y \
+      --default-toolchain 1.100.0 --profile minimal --component rustfmt --component clippy \
+    && rm -f /tmp/rustup-init.sh
 DOCKERFILE
     status=$?
     if [ "$status" -ne 0 ]; then
@@ -358,15 +360,32 @@ fi
 #     re-encoding works; GPL/nonfree/version3 remain disabled. The package
 #     script copies these two license texts into AppDir and refuses to package
 #     if they are absent.
-if ! docker exec "$container" test -f /opt/ffmpeg-cli/lib/pkgconfig/libavutil.pc; then
+# Functional reuse check: libavutil.pc alone is installed early by `make install`
+# and would permanently skip repair after a partial install, while none of the
+# container gates below exercise /opt/ffmpeg-cli.
+if ! docker exec "$container" sh -c '
+  set -e
+  test -x /opt/ffmpeg-cli/bin/ffmpeg
+  test -x /opt/ffmpeg-cli/bin/ffprobe
+  test -s /opt/ffmpeg-cli/share/licenses/ffmpeg/COPYING.LGPLv2.1
+  test -s /opt/ffmpeg-cli/share/licenses/ffmpeg/LICENSE.md
+  ver=$(/opt/ffmpeg-cli/bin/ffmpeg -hide_banner -version 2>/dev/null)
+  cfg=$(printf "%s\n" "$ver" | sed -n "s/^ *configuration: //p")
+  case "$cfg" in *--enable-libopenh264*) ;; *) exit 1 ;; esac
+  case "$cfg" in *--enable-gpl*|*--enable-nonfree*|*--enable-version3*) exit 1 ;; esac
+' > /dev/null 2>&1; then
   say "linux-colima: building distributable LGPL FFmpeg $ffmpeg_version CLI in $container"
   docker exec -u root "$container" sh -c \
-    'mkdir -p /opt/ffmpeg-cli && chown builder:builder /opt/ffmpeg-cli'
+    'mkdir -p /opt/ffmpeg-cli && chown builder:builder /opt/ffmpeg-cli' || {
+    say "linux-colima: cannot prepare /opt/ffmpeg-cli ownership"
+    exit 1
+  }
   docker exec "$container" bash -c "
     set -e
     cd /opt/ffmpeg/src
     printf '%s  %s\\n' '$ffmpeg_sha256' 'ffmpeg-$ffmpeg_version.tar.xz' | sha256sum -c -
     cd /tmp
+    rm -rf /tmp/ffmpeg-$ffmpeg_version
     tar xf /opt/ffmpeg/src/ffmpeg-$ffmpeg_version.tar.xz
     cd ffmpeg-$ffmpeg_version
     ./configure --prefix=/opt/ffmpeg-cli \\
@@ -507,9 +526,14 @@ run_gate() { # run_gate <name> <command...>
 if ! rustup toolchain list 2>/dev/null | grep -q '^1\.100\.0'; then
   rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy \
     > "$logs/rustup-install.log" 2>&1
-  # Keep rc.txt strictly one 4-column row per gate: the rustup result goes to
-  # its own file, not into the gate table.
-  printf '%s\n' "$?" > "$logs/rustup-install.rc"
+  rc=$?
+  # Keep rc.txt strictly one 4-column row per gate: record the rustup result in
+  # its own file (not the gate table) and fail fast on non-zero exit.
+  printf '%s\n' "$rc" > "$logs/rustup-install.rc"
+  if [ "$rc" -ne 0 ]; then
+    echo "rustup toolchain install 1.100.0 failed (exit $rc; see rustup-install.log)" >&2
+    exit "$rc"
+  fi
 fi
 
 run_gate cargo-fetch   cargo fetch

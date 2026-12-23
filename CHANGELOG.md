@@ -9,7 +9,24 @@
 
 ## [Unreleased]
 
-（尚无）
+### Fixed
+
+- 打包与公证脚本及发布文档修复（未改变 v0.1.0 已发布产物）：`notarize-macos.sh` 参数解析（拒绝以 `-`
+  开头的选项值、`--selftest` 先校验全部参数再执行、显式凭据文件优先于环境变量 `NOTARY_KEYCHAIN_PROFILE`、
+  冲突凭据参数判错）、`--preflight` 要求 Developer ID + hardened runtime 且日志全部经 `redact` 写入、
+  `redact` 与 `summary.json` 写入失败立即非零退出、清理复用 `--output-dir` 的旧 summary/日志；
+  `package-linux.sh` 拒绝 `--enable-version3` 与禁用编码器配置、强制捆绑并用包内 `ffprobe`/`ffmpeg`（OpenH264）
+  验证（去除对宿主 `libx264`/`ffprobe` 的依赖与漏检）、先把绝对化 `CARGO_TARGET_DIR` 规范化并先验证 AppDir
+  再产出 tar.gz/AppImage（清理旧归档并对 AppImage 跑 `--appimage-extract-and-run` 导出）、`bundle_libs` 单一
+  FFmpeg 前缀 fail-closed 且校验 App/CLI `libavcodec` soname 一致；`linux-colima.sh` 3a 改用功能性复用检查；
+  `gen-third-party-notices.py` 固定 UTF-8 解码 `cargo metadata`；修正 `docs/RELEASE.md`/`docs/PLATFORM.md`
+  Linux 打包命令（补 `APPIMAGETOOL_SHA256`、`PKG_CONFIG_PATH`、`FFMPEG_CLI_PREFIX`）与过时的「发布前」措辞；
+  `package-linux.sh` 固定 `umask 022` 避免调用方 `umask 077` 把随包库/目录以 `0700/0600` 打入 tar/AppImage
+  （同用户验证全过、其他用户无法读取）；`linux-colima.sh` Dockerfile rustup 下载改为先落盘再执行（无管道假成功）
+  并检查 `rustup toolchain install` 退出码立即失败。
+  复核补充：`notarize-macos.sh` 对最终重建 DMG 先在候选路径通过全部检查再替换原 DMG 并写 `DMG-SHA256.txt`
+  （失败时保留第一份已装订 DMG 与其哈希文件），并钉死 `/usr/bin/stat`；`package-linux.sh` 的 `ldd` 路径解析
+  保留路径中的空格（外置盘挂载点含空格或带空格的 `CARGO_TARGET_DIR`/前缀不再被截断）。
 
 ## [0.1.0] - 2026-12-22
 
@@ -117,5 +134,5 @@
   仍列在 issue 41/43/44。
 - **第三方许可**：`docs/THIRD-PARTY-RUST.md` 是依赖元数据清单，不是法律意见；728 个第三方
   Rust 包中 3 个声明 MPL-2.0，`r-efi`（2 个版本）与 `self_cell` 的表达式含可选
-  LGPL/GPL 分支，另有 1 个包（`tiny-keccak`）无 `repository` 字段；随包许可全文、
-  OpenH264 专利条款与最终法务审核仍待发布前完成（issue 47、`docs/PLATFORM.md` §4）。
+  LGPL/GPL 分支，另有 1 个包（`tiny-keccak`）无 `repository` 字段；Rust crate 许可文本随包（当前仅有仓库内清单，未随包打入产物）、
+  OpenH264 专利条款与最终法务审核仍未完成（v0.1.0 已发布，列 issue 47 后续跟踪与 `docs/PLATFORM.md` §4）。
